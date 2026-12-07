@@ -21,6 +21,8 @@ use tokio::net::TcpStream;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WorkspaceMeta {
     pub addr: String,
+    #[serde(default = "conclave_core::model::default_repo_name")]
+    pub repo: String,
     pub branch: String,
     #[serde(default)]
     pub merge_id: Option<String>,
@@ -58,6 +60,13 @@ impl LspState {
             .as_ref()
             .map(|m| m.addr.as_str())
             .unwrap_or(&self.default_addr)
+    }
+
+    pub fn repo(&self) -> &str {
+        self.meta
+            .as_ref()
+            .map(|m| m.repo.as_str())
+            .unwrap_or(conclave_core::model::DEFAULT_REPO)
     }
 
     pub fn branch(&self) -> &str {
@@ -449,7 +458,7 @@ async fn compute_hover(state: &LspState, uri: &str, text: &str, line: usize) -> 
     let Ok(syms) = call_server(
         state.addr(),
         "symbol_query",
-        &json!({ "branch": state.branch(), "query": format!("module:{module}") }),
+        &json!({ "repo": state.repo(), "branch": state.branch(), "query": format!("module:{module}") }),
     )
     .await
     else {
@@ -496,7 +505,7 @@ async fn prepare_call_hierarchy(state: &LspState, uri: &str, text: &str, line: u
     let Ok(syms) = call_server(
         state.addr(),
         "symbol_query",
-        &json!({ "branch": state.branch(), "query": format!("module:{module}") }),
+        &json!({ "repo": state.repo(), "branch": state.branch(), "query": format!("module:{module}") }),
     )
     .await
     else {
@@ -528,7 +537,7 @@ async fn call_hierarchy_query(state: &LspState, op: &str, name: &str) -> Value {
     let Ok(hits) = call_server(
         state.addr(),
         "symbol_query",
-        &json!({ "branch": state.branch(), "query": format!("{op}:{name}") }),
+        &json!({ "repo": state.repo(), "branch": state.branch(), "query": format!("{op}:{name}") }),
     )
     .await
     else {

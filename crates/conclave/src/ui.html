@@ -1,0 +1,1568 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Conclave — Symbol-Level Source Control</title>
+<link rel="icon" type="image/svg+xml" href="/assets/conclave-logo.svg" />
+<style>
+  :root {
+    --paper: #f6f4ee;
+    --rail: #eeebe2;
+    --surface: #fdfcfa;
+    --surface-2: #f2efe7;
+    --ink: #10263a;
+    --ink-2: #3b4f63;
+    --mut: #6c7c8c;
+    --rule: #d8d4c8;
+    --rule-2: #e6e2d8;
+    --accent: #1b4fd8;
+    --ok: #157a3c;
+    --warn: #9a5b00;
+    --bad: #b42318;
+    --purp: #6d3eb5;
+    --teal: #0f766e;
+    --code-bg: #10263a;
+    --code-fg: #eaf0f6;
+
+    /* Crisp 4x4 Bayer pixel dither textures (Alakir / Djinn family) */
+    --dither-stone-xs: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect x='0' y='0' width='1' height='1' fill='%239a9384' fill-opacity='0.34'/%3E%3Crect x='2' y='2' width='1' height='1' fill='%239a9384' fill-opacity='0.34'/%3E%3C/svg%3E");
+    --dither-stone-sm: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect x='0' y='0' width='1' height='1' fill='%238c8576' fill-opacity='0.44'/%3E%3Crect x='2' y='2' width='1' height='1' fill='%238c8576' fill-opacity='0.44'/%3E%3Crect x='2' y='0' width='1' height='1' fill='%238c8576' fill-opacity='0.22'/%3E%3Crect x='0' y='2' width='1' height='1' fill='%238c8576' fill-opacity='0.22'/%3E%3C/svg%3E");
+    --dither-stone-sel: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect x='0' y='0' width='1' height='1' fill='%23787163' fill-opacity='0.42'/%3E%3Crect x='2' y='2' width='1' height='1' fill='%23787163' fill-opacity='0.42'/%3E%3Crect x='2' y='0' width='1' height='1' fill='%2310263a' fill-opacity='0.14'/%3E%3Crect x='0' y='2' width='1' height='1' fill='%2310263a' fill-opacity='0.14'/%3E%3C/svg%3E");
+    --dither-ink-dense: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect width='4' height='4' fill='%2310263a'/%3E%3Crect x='0' y='0' width='1' height='1' fill='%23294661'/%3E%3Crect x='2' y='2' width='1' height='1' fill='%23294661'/%3E%3Crect x='2' y='0' width='1' height='1' fill='%231c364f'/%3E%3C/svg%3E");
+    --dither-ok: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect x='0' y='0' width='1' height='1' fill='%23157a3c' fill-opacity='0.26'/%3E%3Crect x='2' y='2' width='1' height='1' fill='%23157a3c' fill-opacity='0.26'/%3E%3C/svg%3E");
+    --dither-warn: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect x='0' y='0' width='1' height='1' fill='%239a5b00' fill-opacity='0.28'/%3E%3Crect x='2' y='2' width='1' height='1' fill='%239a5b00' fill-opacity='0.28'/%3E%3C/svg%3E");
+    --dither-bad: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect x='0' y='0' width='1' height='1' fill='%23b42318' fill-opacity='0.26'/%3E%3Crect x='2' y='2' width='1' height='1' fill='%23b42318' fill-opacity='0.26'/%3E%3C/svg%3E");
+    --dither-accent: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect x='0' y='0' width='1' height='1' fill='%231b4fd8' fill-opacity='0.22'/%3E%3Crect x='2' y='2' width='1' height='1' fill='%231b4fd8' fill-opacity='0.22'/%3E%3C/svg%3E");
+    --dither-purp: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect x='0' y='0' width='1' height='1' fill='%236d3eb5' fill-opacity='0.24'/%3E%3Crect x='2' y='2' width='1' height='1' fill='%236d3eb5' fill-opacity='0.24'/%3E%3C/svg%3E");
+    --dither-teal: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect x='0' y='0' width='1' height='1' fill='%230f766e' fill-opacity='0.24'/%3E%3Crect x='2' y='2' width='1' height='1' fill='%230f766e' fill-opacity='0.24'/%3E%3C/svg%3E");
+
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Helvetica Neue", "Segoe UI", sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    height: 100%; margin: 0;
+    background: var(--paper); color: var(--ink);
+    font-family: var(--sans); font-size: 13.5px; line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--accent); text-decoration: none; cursor: pointer; }
+  a:hover { text-decoration: underline; }
+  code, pre, .mono { font-family: var(--mono); }
+  .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .mut { color: var(--mut); }
+
+  /* Shell */
+  .shell { display: flex; height: 100vh; overflow: hidden; }
+
+  /* Sidebar */
+  .sidebar {
+    width: 254px; min-width: 254px;
+    background: var(--rail); border-right: 1px solid var(--rule);
+    display: flex; flex-direction: column;
+  }
+  .brand {
+    height: 52px; padding: 0 14px; border-bottom: 1px solid var(--rule);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .brand-mark {
+    display: flex; align-items: center; gap: 9px;
+    font-family: var(--mono); font-weight: 700; font-size: 14px; letter-spacing: 0.1em;
+    cursor: pointer; color: var(--ink);
+  }
+  .brand-mark svg { width: 21px; height: 20px; display: block; image-rendering: pixelated; }
+  .host-tag {
+    font-family: var(--mono); font-size: 10px; color: var(--mut);
+    background: var(--paper); border: 1px solid var(--rule); border-radius: 2px;
+    padding: 1px 6px;
+  }
+
+  .repo-picker {
+    padding: 10px; border-bottom: 1px solid var(--rule);
+    background-color: var(--rail); background-image: var(--dither-stone-xs);
+  }
+  .repo-picker label {
+    display: block; font-family: var(--mono); font-size: 9.5px; font-weight: 700;
+    letter-spacing: 0.08em; text-transform: uppercase; color: var(--mut); margin-bottom: 4px;
+  }
+  .repo-select {
+    width: 100%; padding: 6px 8px; border: 1px solid var(--rule); border-radius: 3px;
+    background: var(--surface); color: var(--ink); font-family: var(--mono); font-size: 12px; font-weight: 600;
+    cursor: pointer;
+  }
+  .repo-select:focus { outline: none; border-color: var(--ink); }
+
+  .nav { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; }
+  .nav-sec {
+    font-family: var(--mono); font-size: 10px; font-weight: 700;
+    letter-spacing: 0.08em; text-transform: uppercase; color: var(--mut);
+    padding: 12px 8px 5px;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .nav-sec:first-child { padding-top: 2px; }
+  .nav-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 6.5px 9px; border-radius: 3px; cursor: pointer;
+    color: var(--ink-2); font-size: 13px; font-weight: 500;
+    border: 1px solid transparent; margin-bottom: 2px; user-select: none;
+  }
+  .nav-item:hover { background-color: var(--paper); background-image: var(--dither-stone-xs); color: var(--ink); }
+  .nav-item.active {
+    background-color: var(--surface); background-image: var(--dither-stone-sel);
+    color: var(--ink); font-weight: 700; border-color: #9e9788;
+  }
+  .nav-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .nav-ico { width: 15px; text-align: center; font-family: var(--mono); font-size: 12px; color: var(--mut); flex-shrink: 0; }
+  .nav-item.active .nav-ico { color: var(--ink); }
+  .nav-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nav-meta { font-family: var(--mono); font-size: 10.5px; color: var(--mut); flex-shrink: 0; }
+  .nav-meta.bad {
+    color: var(--bad); background: var(--surface); background-image: var(--dither-bad);
+    border: 1px solid rgba(180,35,24,0.34); border-radius: 2px; padding: 0 5px; font-weight: 700;
+  }
+  .nav-meta.live {
+    color: var(--accent); background: var(--surface); background-image: var(--dither-accent);
+    border: 1px solid rgba(27,79,216,0.34); border-radius: 2px; padding: 0 5px; font-weight: 700;
+  }
+
+  .nav-thread {
+    display: flex; flex-direction: column; gap: 1px;
+    padding: 6px 9px; border-radius: 3px; cursor: pointer;
+    border: 1px solid transparent; margin-bottom: 2px;
+  }
+  .nav-thread:hover { background-color: var(--paper); background-image: var(--dither-stone-xs); }
+  .nav-thread.active { background-color: var(--surface); background-image: var(--dither-stone-sel); border-color: #9e9788; }
+  .nav-thread-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .nav-thread-title { font-size: 12px; font-weight: 600; color: var(--ink); display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .nav-thread-sub { font-family: var(--mono); font-size: 10px; color: var(--mut); padding-left: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: var(--mut); display: inline-block; }
+  .dot-ok { background: var(--ok); }
+  .dot-run { background: var(--accent); box-shadow: 0 0 0 2px rgba(27,79,216,0.22); }
+  .dot-warn { background: #c27803; }
+  .dot-bad { background: var(--bad); }
+
+  .sidebar-foot {
+    padding: 9px 13px; border-top: 1px solid var(--rule);
+    font-family: var(--mono); font-size: 10.5px; color: var(--mut);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+
+  /* Main Area */
+  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+  .topbar {
+    height: 52px; padding: 0 24px;
+    background: var(--paper); border-bottom: 1px solid var(--rule);
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    flex-shrink: 0;
+  }
+  .crumb { display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 700; min-width: 0; }
+  .crumb a { color: var(--mut); font-weight: 500; }
+  .crumb .sep { color: var(--mut); font-weight: 400; }
+  .crumb .sub { font-family: var(--mono); font-size: 11px; font-weight: 500; color: var(--mut); }
+  .top-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+
+  .kbd-btn {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 5px 10px; border: 1px solid var(--rule); border-radius: 3px;
+    background: var(--surface); color: var(--mut); font-size: 12px; cursor: pointer;
+    min-width: 210px; justify-content: space-between;
+  }
+  .kbd-btn:hover { border-color: var(--ink); color: var(--ink); }
+  .kbd {
+    font-family: var(--mono); font-size: 10px; color: var(--ink-2);
+    background: var(--paper); border: 1px solid var(--rule); border-radius: 2px; padding: 0 4px;
+  }
+
+  .content { flex: 1; overflow-y: auto; padding: 20px 24px 40px; }
+
+  /* Buttons & Inputs */
+  .btn {
+    padding: 6px 12px; font-size: 12.5px; font-weight: 600;
+    border: 1px solid var(--rule); border-radius: 3px;
+    background: var(--surface); color: var(--ink); cursor: pointer;
+    font-family: var(--sans); display: inline-flex; align-items: center; gap: 6px;
+  }
+  .btn:hover:not(:disabled) { border-color: var(--ink); background-color: var(--paper); background-image: var(--dither-stone-xs); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-sm { padding: 4px 9px; font-size: 11.5px; }
+  .btn-xs { padding: 2px 7px; font-size: 11px; }
+  .btn-ink { background-color: var(--ink); background-image: var(--dither-ink-dense); color: var(--paper); border-color: var(--ink); }
+  .btn-ink:hover:not(:disabled) { background-color: #18344f; background-image: var(--dither-ink-dense); color: var(--paper); }
+  .btn-ok { color: var(--ok); border-color: rgba(21,122,60,0.4); background-image: var(--dither-ok); }
+  .btn-bad { color: var(--bad); border-color: rgba(180,35,24,0.35); background-image: var(--dither-bad); }
+  .btn-on { background-color: var(--paper); background-image: var(--dither-stone-sel); border-color: var(--ink); font-weight: 700; }
+
+  input[type=text], select.in, textarea.in {
+    padding: 6px 10px; font-family: var(--mono); font-size: 12px;
+    border: 1px solid var(--rule); border-radius: 3px;
+    background: var(--surface); color: var(--ink);
+  }
+  input:focus, select.in:focus, textarea.in:focus { outline: none; border-color: var(--ink); }
+
+  /* Badges */
+  .badge {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-family: var(--mono); font-size: 10.5px; font-weight: 600;
+    padding: 2px 7px; border-radius: 2px; border: 1px solid transparent;
+    background-color: var(--surface); white-space: nowrap;
+  }
+  .b-ok { color: var(--ok); background-image: var(--dither-ok); border-color: rgba(21,122,60,0.32); }
+  .b-run { color: var(--accent); background-image: var(--dither-accent); border-color: rgba(27,79,216,0.34); }
+  .b-warn { color: var(--warn); background-image: var(--dither-warn); border-color: rgba(154,91,0,0.34); }
+  .b-bad { color: var(--bad); background-image: var(--dither-bad); border-color: rgba(180,35,24,0.35); }
+  .b-purp { color: var(--purp); background-image: var(--dither-purp); border-color: rgba(109,62,181,0.34); }
+  .b-teal { color: var(--teal); background-image: var(--dither-teal); border-color: rgba(15,118,110,0.36); }
+  .b-mut { color: var(--ink-2); background-image: var(--dither-stone-sm); border-color: var(--rule); }
+
+  /* Sparkline KPI Grid */
+  .spark-grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 18px; }
+  .spark-card {
+    background: var(--surface); border: 1px solid var(--rule); border-top: 2px solid var(--ink);
+    border-radius: 3px; padding: 11px 13px 10px;
+  }
+  .spark-top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 2px; }
+  .spark-lbl { font-family: var(--mono); font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--mut); }
+  .spark-delta { font-family: var(--mono); font-size: 10.5px; color: var(--mut); }
+  .spark-delta.ok { color: var(--ok); font-weight: 600; }
+  .spark-delta.bad { color: var(--bad); font-weight: 600; }
+  .spark-delta.run { color: var(--accent); font-weight: 600; }
+  .spark-val { font-family: var(--mono); font-size: 19px; font-weight: 700; margin-bottom: 6px; }
+  .stone-spark { display: block; width: 100%; height: 28px; background: var(--paper); border: 1px solid var(--rule-2); border-radius: 2px; }
+  .spark-sub { font-family: var(--mono); font-size: 10.5px; color: var(--mut); margin-top: 4px; }
+
+  /* Panels & Ledgers */
+  .panel { background: var(--surface); border: 1px solid var(--rule); border-radius: 3px; margin-bottom: 18px; overflow: hidden; }
+  .panel-head {
+    padding: 9px 15px; border-bottom: 1px solid var(--rule);
+    background-color: var(--paper); background-image: var(--dither-stone-xs);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  }
+  .panel-title { font-size: 13px; font-weight: 700; color: var(--ink); display: flex; align-items: center; gap: 8px; }
+  .panel-meta { font-family: var(--mono); font-size: 11px; color: var(--mut); }
+  .panel-body { padding: 14px 16px; }
+
+  table { width: 100%; border-collapse: collapse; }
+  th {
+    text-align: left; font-family: var(--mono); font-size: 10.5px; text-transform: uppercase;
+    letter-spacing: 0.06em; color: var(--mut); padding: 8px 14px;
+    background-color: var(--paper); background-image: var(--dither-stone-sm);
+    border-bottom: 1px solid var(--rule);
+  }
+  td { padding: 9px 14px; border-bottom: 1px solid var(--rule-2); vertical-align: middle; font-size: 13px; }
+  tr:last-child td { border-bottom: none; }
+  tbody tr:hover td { background-color: var(--paper); background-image: var(--dither-stone-xs); }
+
+  /* Code blocks */
+  pre.code {
+    margin: 0; padding: 12px 14px;
+    background: var(--code-bg); color: var(--code-fg);
+    border-radius: 2px; overflow-x: auto; font-size: 12px; line-height: 1.55;
+    white-space: pre;
+  }
+
+  /* Split layout for Branch Symbols */
+  .split-2 { display: grid; grid-template-columns: 230px 1fr; gap: 16px; align-items: start; }
+  .mod-item {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 7px 10px; border-bottom: 1px solid var(--rule-2); cursor: pointer;
+    font-family: var(--mono); font-size: 12px; color: var(--ink-2);
+  }
+  .mod-item:last-child { border-bottom: none; }
+  .mod-item:hover { background: var(--paper); }
+  .mod-item.active { background-color: var(--paper); background-image: var(--dither-stone-sel); color: var(--ink); font-weight: 700; }
+
+  /* Merge 3-way diff grid */
+  .merge-grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+  .diff-col { border: 1px solid var(--rule); border-radius: 2px; overflow: hidden; }
+  .diff-col-head {
+    padding: 6px 10px; font-family: var(--mono); font-size: 11px; font-weight: 700;
+    border-bottom: 1px solid var(--rule); background-color: var(--paper); background-image: var(--dither-stone-xs);
+    display: flex; justify-content: space-between;
+  }
+
+  /* Graph canvas */
+  .graph-stage {
+    background-color: var(--paper); background-image: var(--dither-stone-xs);
+    border: 1px solid var(--rule); border-radius: 2px; padding: 16px; overflow-x: auto;
+  }
+
+  /* Modals */
+  .modal-bg {
+    position: fixed; inset: 0; background: rgba(16,38,58,0.42);
+    display: none; align-items: flex-start; justify-content: center; padding-top: 10vh; z-index: 90;
+  }
+  .modal-bg.open { display: flex; }
+  .modal {
+    width: 520px; max-width: 92vw; background: var(--surface);
+    border: 1px solid var(--ink); border-top: 3px solid var(--ink); border-radius: 3px;
+    box-shadow: 0 18px 40px rgba(16,38,58,0.22); overflow: hidden;
+  }
+  .modal-head {
+    padding: 10px 14px; border-bottom: 1px solid var(--rule);
+    background-color: var(--paper); background-image: var(--dither-stone-xs);
+    display: flex; justify-content: space-between; align-items: center;
+    font-weight: 700; font-size: 13px;
+  }
+  .modal-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+  .field label { display: block; font-family: var(--mono); font-size: 10.5px; color: var(--mut); text-transform: uppercase; margin-bottom: 3px; }
+  .field input, .field select, .field textarea { width: 100%; }
+  .modal-in { width: 100%; border: 0; border-bottom: 1px solid var(--rule); padding: 12px 14px; font-family: var(--mono); font-size: 13px; background: var(--paper); color: var(--ink); }
+  .modal-in:focus { outline: none; }
+  .modal-item {
+    padding: 8px 14px; border-bottom: 1px solid var(--rule-2); cursor: pointer;
+    display: flex; justify-content: space-between; align-items: center; font-size: 12.5px;
+  }
+  .modal-item:hover { background-color: var(--paper); background-image: var(--dither-stone-sel); }
+
+  /* Empty state */
+  .empty {
+    padding: 36px 20px; text-align: center; color: var(--mut);
+    background-color: var(--paper); background-image: var(--dither-stone-xs);
+  }
+  .empty-title { font-weight: 700; color: var(--ink); margin-bottom: 6px; font-size: 14px; }
+
+  /* Toast */
+  .toast {
+    position: fixed; bottom: 18px; right: 20px; z-index: 100;
+    background-color: var(--ink); background-image: var(--dither-ink-dense); color: var(--paper);
+    font-family: var(--mono); font-size: 12px; padding: 9px 14px; border-radius: 3px;
+    opacity: 0; transform: translateY(8px); transition: all 0.16s; pointer-events: none;
+    max-width: 440px;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+
+  .view { display: none; }
+  .view.active { display: block; }
+  .row-flex { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .grid-2 { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 16px; }
+  @media (max-width: 980px) {
+    .spark-grid-4 { grid-template-columns: repeat(2, 1fr); }
+    .merge-grid-3, .grid-2, .split-2 { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <!-- SIDEBAR -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark" onclick="goRepos()">
+        <svg viewBox="0 0 21 20" shape-rendering="crispEdges" role="img" aria-label="Conclave">
+          <path fill="#10263A" d="M2 0h3v1h-3zM16 0h3v1h-3zM1 1h5v1h-5zM15 1h5v1h-5zM1 2h2v1h-2zM4 2h2v1h-2zM15 2h2v1h-2zM18 2h2v1h-2zM1 3h5v1h-5zM15 3h5v1h-5zM2 4h4v1h-4zM15 4h4v1h-4zM4 5h3v1h-3zM14 5h3v1h-3zM5 6h3v1h-3zM13 6h3v1h-3zM6 7h3v1h-3zM12 7h3v1h-3zM8 8h2v1h-2zM11 8h2v1h-2zM9 14h3v1h-3zM8 15h5v1h-5zM8 16h2v1h-2zM11 16h2v1h-2zM8 17h2v1h-2zM11 17h2v1h-2zM8 18h5v1h-5zM9 19h3v1h-3z"/>
+          <path fill="#1B4FD8" d="M10 9h1v1h-1zM9 10h3v1h-3zM8 11h5v1h-5zM9 12h3v1h-3zM10 13h1v1h-1z"/>
+        </svg>
+        CONCLAVE
+      </div>
+      <span class="host-tag" id="runtime-tag">alakir-app</span>
+    </div>
+
+    <div class="repo-picker">
+      <label for="repo-switcher">Repository</label>
+      <select class="repo-select" id="repo-switcher" onchange="onRepoSwitch(this.value)">
+        <option value="">All Repositories</option>
+      </select>
+    </div>
+
+    <div class="nav">
+      <div class="nav-sec"><span>Instance</span></div>
+      <div class="nav-item active" data-view="repos" onclick="goRepos()">
+        <span class="nav-left"><span class="nav-ico">⊞</span><span class="nav-name">Repositories</span></span>
+        <span class="nav-meta" id="nav-repo-count">0</span>
+      </div>
+
+      <div id="repo-nav-block" style="display:none">
+        <div class="nav-sec"><span id="nav-repo-label">Repo</span></div>
+        <div class="nav-item" data-view="overview" onclick="goRepoView('overview')">
+          <span class="nav-left"><span class="nav-ico">◈</span><span class="nav-name">Overview</span></span>
+        </div>
+        <div class="nav-item" data-view="symbols" onclick="goRepoView('symbols')">
+          <span class="nav-left"><span class="nav-ico">λ</span><span class="nav-name">Symbols &amp; Modules</span></span>
+          <span class="nav-meta" id="nav-sym-count">0</span>
+        </div>
+        <div class="nav-item" data-view="merge" onclick="goRepoView('merge')">
+          <span class="nav-left"><span class="nav-ico">⑂</span><span class="nav-name">Merges</span></span>
+          <span class="nav-meta" id="nav-conflict-badge">0</span>
+        </div>
+        <div class="nav-item" data-view="query" onclick="goRepoView('query')">
+          <span class="nav-left"><span class="nav-ico">⌖</span><span class="nav-name">Query &amp; Blast Graph</span></span>
+        </div>
+        <div class="nav-item" data-view="sandboxes" onclick="goRepoView('sandboxes')">
+          <span class="nav-left"><span class="nav-ico">▣</span><span class="nav-name">Checks &amp; Sandboxes</span></span>
+          <span class="nav-meta" id="nav-check-badge">—</span>
+        </div>
+
+        <div class="nav-sec">
+          <span>Branches <span class="num" id="nav-br-count">0</span></span>
+          <button class="btn btn-xs" onclick="openModal('modal-branch')">+</button>
+        </div>
+        <div id="sidebar-branches"></div>
+      </div>
+    </div>
+
+    <div class="sidebar-foot">
+      <span>S3 CAS · Mini-Neon</span>
+      <a onclick="refreshAll()">↻ sync</a>
+    </div>
+  </aside>
+
+  <!-- MAIN -->
+  <div class="main">
+    <header class="topbar">
+      <div class="crumb" id="crumb"><span>Conclave</span><span class="sep">/</span><span>Repositories</span></div>
+      <div class="top-actions">
+        <button class="kbd-btn" onclick="openPalette()">
+          <span>Jump to repo, symbol, merge…</span>
+          <span class="kbd">⌘K</span>
+        </button>
+        <button class="btn btn-sm" onclick="openModal('modal-gh')">Import GitHub</button>
+        <button class="btn btn-sm btn-ink" onclick="openModal('modal-repo')">+ New Repo</button>
+      </div>
+    </header>
+
+    <div class="content">
+      <!-- 0. REPOSITORIES HUB -->
+      <section class="view active" id="view-repos">
+        <div class="spark-grid-4">
+          <div class="spark-card">
+            <div class="spark-top"><span class="spark-lbl">Repositories</span><span class="spark-delta ok">shared CAS</span></div>
+            <div class="spark-val num" id="kpi-repos">0</div>
+            <canvas class="stone-spark" data-series="1,1,2,2,3,4,4" data-color="#10263a"></canvas>
+            <div class="spark-sub">deduplicated across S3 CAS</div>
+          </div>
+          <div class="spark-card">
+            <div class="spark-top"><span class="spark-lbl">Total Symbols</span><span class="spark-delta run">main trees</span></div>
+            <div class="spark-val num" id="kpi-total-syms">0</div>
+            <canvas class="stone-spark" data-series="12,18,22,28,35,44,48" data-color="#1b4fd8"></canvas>
+            <div class="spark-sub">stable ULID symbol keys</div>
+          </div>
+          <div class="spark-card">
+            <div class="spark-top"><span class="spark-lbl">Open Merges</span><span class="spark-delta" id="kpi-inst-merges-d">0 open</span></div>
+            <div class="spark-val num" id="kpi-inst-merges">0</div>
+            <canvas class="stone-spark" data-series="0,1,2,1,2,1,1" data-color="#6d3eb5"></canvas>
+            <div class="spark-sub">event-sourced 3-way merges</div>
+          </div>
+          <div class="spark-card">
+            <div class="spark-top"><span class="spark-lbl">Conflicts</span><span class="spark-delta" id="kpi-inst-conf-d">clean</span></div>
+            <div class="spark-val num" id="kpi-inst-conf">0</div>
+            <canvas class="stone-spark" data-series="2,2,1,1,0,1,0" data-color="#b42318"></canvas>
+            <div class="spark-sub">unresolved symbol conflicts</div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div class="panel-title">Repositories <span class="badge b-mut" id="repos-table-count">0</span></div>
+            <div class="row-flex">
+              <button class="btn btn-xs" onclick="openModal('modal-gh')">Import from GitHub</button>
+              <button class="btn btn-xs btn-ink" onclick="openModal('modal-repo')">+ New Repo</button>
+            </div>
+          </div>
+          <div id="repos-table-wrap"></div>
+        </div>
+      </section>
+
+      <!-- 1. REPO OVERVIEW -->
+      <section class="view" id="view-overview">
+        <div class="spark-grid-4">
+          <div class="spark-card">
+            <div class="spark-top"><span class="spark-lbl">Symbols</span><span class="spark-delta ok" id="ov-branch-tag">main</span></div>
+            <div class="spark-val num" id="ov-kpi-syms">0</div>
+            <canvas class="stone-spark" data-series="10,16,22,29,36,42,48" data-color="#10263a"></canvas>
+            <div class="spark-sub" id="ov-kpi-mods">0 modules</div>
+          </div>
+          <div class="spark-card">
+            <div class="spark-top"><span class="spark-lbl">Open Merges</span><span class="spark-delta" id="ov-kpi-conf">0 conflicts</span></div>
+            <div class="spark-val num" id="ov-kpi-merges">0</div>
+            <canvas class="stone-spark" data-series="0,1,1,2,1,1,1" data-color="#b42318"></canvas>
+            <div class="spark-sub">symbol-level 3-way merges</div>
+          </div>
+          <div class="spark-card">
+            <div class="spark-top"><span class="spark-lbl">Latest Check</span><span class="spark-delta ok" id="ov-kpi-chk-st">—</span></div>
+            <div class="spark-val num" id="ov-kpi-chk-ms">—</div>
+            <canvas class="stone-spark" data-series="42,28,19,16,14,13,12" data-color="#157a3c"></canvas>
+            <div class="spark-sub" id="ov-kpi-chk-sub">incremental sandbox check</div>
+          </div>
+          <div class="spark-card">
+            <div class="spark-top"><span class="spark-lbl">ALSB Layers</span><span class="spark-delta run">CAS pinned</span></div>
+            <div class="spark-val num" id="ov-kpi-layers">0</div>
+            <canvas class="stone-spark" data-series="0,1,1,1,2,2,2" data-color="#1b4fd8"></canvas>
+            <div class="spark-sub">branches with cached deps</div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div class="panel-title">Branches <span class="badge b-mut" id="ov-br-count">0</span></div>
+            <div class="row-flex">
+              <button class="btn btn-xs" onclick="openModal('modal-branch')">+ Fork Branch</button>
+              <button class="btn btn-xs" onclick="runCheck()">▶ Run Check</button>
+            </div>
+          </div>
+          <table>
+            <thead>
+              <tr><th>Branch</th><th>Head Commit</th><th>Symbols</th><th>ALSB Layer</th><th>Mini-Neon DB</th><th>Actions</th></tr>
+            </thead>
+            <tbody id="ov-branches-body"></tbody>
+          </table>
+        </div>
+
+        <div class="grid-2">
+          <div class="panel">
+            <div class="panel-head">
+              <div class="panel-title">Recent Merges</div>
+              <button class="btn btn-xs" onclick="goRepoView('merge')">Open Workbench</button>
+            </div>
+            <table>
+              <thead><tr><th>Merge</th><th>Direction</th><th>Status</th><th>Reviews</th></tr></thead>
+              <tbody id="ov-merges-body"></tbody>
+            </table>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <div class="panel-title">Alakir Primitives</div>
+              <span class="badge b-ok">native app</span>
+            </div>
+            <table>
+              <tbody>
+                <tr><td><b>S3 CAS</b></td><td class="mono mut">/v1/cas</td><td><span class="badge b-purp">global dedup</span></td></tr>
+                <tr><td><b>Mini-Neon CoW</b></td><td class="mono mut">/v1/db/conclave</td><td><span class="badge b-teal" id="ov-prim-db">0 branches</span></td></tr>
+                <tr><td><b>Ephemeral Sandboxes</b></td><td class="mono mut">/v1/sandbox/*</td><td><span class="badge b-run" id="ov-prim-chk">0 checks</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. SYMBOLS & MODULES -->
+      <section class="view" id="view-symbols">
+        <div class="split-2">
+          <div class="panel">
+            <div class="panel-head">
+              <div class="panel-title">Modules</div>
+              <span class="panel-meta" id="sym-mod-count">0</span>
+            </div>
+            <div id="sym-mod-list"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <div class="panel-title" id="sym-mod-title">Select a module</div>
+              <div class="row-flex">
+                <button class="btn btn-xs btn-on" id="btn-sym-cards" onclick="setSymMode('cards')">Symbol Cards</button>
+                <button class="btn btn-xs" id="btn-sym-assembled" onclick="setSymMode('assembled')">Assembled File</button>
+                <button class="btn btn-xs btn-ink" onclick="openModal('modal-put-sym')">+ Put Symbol</button>
+              </div>
+            </div>
+            <div class="panel-body" id="sym-cards-wrap"></div>
+            <div class="panel-body" id="sym-assembled-wrap" style="display:none">
+              <pre class="code" id="sym-assembled-code"></pre>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. MERGE WORKBENCH -->
+      <section class="view" id="view-merge">
+        <div class="panel">
+          <div class="panel-head">
+            <div class="panel-title">Start 3-Way Symbol Merge</div>
+            <div class="row-flex">
+              <select class="in" id="merge-src"></select>
+              <span class="mono mut">→</span>
+              <select class="in" id="merge-tgt"></select>
+              <button class="btn btn-sm btn-ink" onclick="startMerge()">Start Merge</button>
+            </div>
+          </div>
+          <div id="merge-list-bar" style="padding:10px 14px;display:flex;gap:8px;flex-wrap:wrap"></div>
+        </div>
+        <div id="merge-detail-wrap"></div>
+      </section>
+
+      <!-- 4. QUERY & BLAST GRAPH -->
+      <section class="view" id="view-query">
+        <div class="panel">
+          <div class="panel-head">
+            <div class="panel-title">Structured Symbol Query</div>
+            <span class="panel-meta">kind: · name: · module: · callers-of: · callees-of:</span>
+          </div>
+          <div class="panel-body">
+            <div class="row-flex" style="margin-bottom:10px">
+              <input type="text" id="q-input" style="flex:1;min-width:240px" placeholder="kind:function callers-of:price" onkeydown="if(event.key==='Enter')runQuery()" />
+              <button class="btn btn-ink" onclick="runQuery()">Run Query</button>
+            </div>
+            <div class="row-flex" style="margin-bottom:14px">
+              <button class="btn btn-xs" onclick="applyQuery('')">all symbols</button>
+              <button class="btn btn-xs" onclick="applyQuery('kind:function')">kind:function</button>
+              <button class="btn btn-xs" onclick="applyQuery('kind:import')">kind:import</button>
+              <button class="btn btn-xs" onclick="applyQuery('kind:class')">kind:class</button>
+            </div>
+            <div id="q-results-wrap"></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div class="panel-title">Dependency &amp; Blast-Radius Graph</div>
+            <span class="panel-meta" id="q-graph-meta">computed from symbol refs</span>
+          </div>
+          <div class="panel-body">
+            <div class="graph-stage" id="q-graph-stage"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. CHECKS & SANDBOXES -->
+      <section class="view" id="view-sandboxes">
+        <div class="grid-2">
+          <div class="panel">
+            <div class="panel-head">
+              <div class="panel-title">Ephemeral Sandbox Checks</div>
+              <div class="row-flex">
+                <button class="btn btn-xs" onclick="buildEnv()">Rebuild ALSB Layer</button>
+                <button class="btn btn-xs btn-ink" onclick="runCheck()">▶ Run Check</button>
+              </div>
+            </div>
+            <div id="sb-checks-wrap"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <div class="panel-title">.conclave/env.json &amp; Live Preview</div>
+              <button class="btn btn-xs" onclick="startPreview()">Open Preview ↗</button>
+            </div>
+            <div class="panel-body">
+              <div class="row-flex" id="sb-branch-meta" style="margin-bottom:10px"></div>
+              <pre class="code" id="sb-env-json"></pre>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<!-- ⌘K PALETTE -->
+<div class="modal-bg" id="palette" onclick="if(event.target===this)closeModal('palette')">
+  <div class="modal">
+    <input class="modal-in" id="pal-in" placeholder="Search repos, branches, symbols, merges… (Esc)" oninput="renderPalette(this.value)" />
+    <div id="pal-list" style="max-height:360px;overflow-y:auto"></div>
+  </div>
+</div>
+
+<!-- NEW REPO MODAL -->
+<div class="modal-bg" id="modal-repo" onclick="if(event.target===this)closeModal('modal-repo')">
+  <div class="modal">
+    <div class="modal-head"><span>Create Repository</span><button class="btn btn-xs" onclick="closeModal('modal-repo')">✕</button></div>
+    <div class="modal-body">
+      <div class="field"><label>Slug</label><input type="text" id="new-repo-name" placeholder="billing-api" /></div>
+      <div class="field"><label>Description (optional)</label><input type="text" id="new-repo-desc" placeholder="Core pricing & invoice service" /></div>
+      <div class="field"><label>GitHub Remote (optional)</label><input type="text" id="new-repo-gh" placeholder="kinoko-sh/billing-api" /></div>
+      <div class="row-flex" style="justify-content:flex-end;margin-top:6px">
+        <button class="btn btn-sm" onclick="closeModal('modal-repo')">Cancel</button>
+        <button class="btn btn-sm btn-ink" onclick="createRepo()">Create Repository</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- IMPORT GITHUB MODAL -->
+<div class="modal-bg" id="modal-gh" onclick="if(event.target===this)closeModal('modal-gh')">
+  <div class="modal">
+    <div class="modal-head"><span>Import from GitHub</span><button class="btn btn-xs" onclick="closeModal('modal-gh')">✕</button></div>
+    <div class="modal-body">
+      <div class="field"><label>GitHub Repository (owner/repo or URL)</label><input type="text" id="gh-url" placeholder="kinoko-sh/billing-api" /></div>
+      <div class="field"><label>Conclave Repo Slug (optional, defaults to repo name)</label><input type="text" id="gh-repo" placeholder="billing-api" /></div>
+      <div class="row-flex">
+        <div class="field" style="flex:1"><label>Git Ref</label><input type="text" id="gh-ref" value="main" /></div>
+        <div class="field" style="flex:1"><label>Target Branch</label><input type="text" id="gh-branch" value="main" /></div>
+      </div>
+      <div class="row-flex" style="justify-content:flex-end;margin-top:6px">
+        <button class="btn btn-sm" onclick="closeModal('modal-gh')">Cancel</button>
+        <button class="btn btn-sm btn-ink" onclick="importGithub()">Clone &amp; Import</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- NEW BRANCH MODAL -->
+<div class="modal-bg" id="modal-branch" onclick="if(event.target===this)closeModal('modal-branch')">
+  <div class="modal">
+    <div class="modal-head"><span>Fork Branch</span><button class="btn btn-xs" onclick="closeModal('modal-branch')">✕</button></div>
+    <div class="modal-body">
+      <div class="field"><label>New Branch Name</label><input type="text" id="new-br-name" placeholder="feat-billing" /></div>
+      <div class="field"><label>From Branch</label><select class="in" id="new-br-from"></select></div>
+      <div class="row-flex" style="justify-content:flex-end;margin-top:6px">
+        <button class="btn btn-sm" onclick="closeModal('modal-branch')">Cancel</button>
+        <button class="btn btn-sm btn-ink" onclick="createBranch()">Fork Branch</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- PUT SYMBOL MODAL -->
+<div class="modal-bg" id="modal-put-sym" onclick="if(event.target===this)closeModal('modal-put-sym')">
+  <div class="modal">
+    <div class="modal-head"><span>Put Top-Level TS/JS Symbol</span><button class="btn btn-xs" onclick="closeModal('modal-put-sym')">✕</button></div>
+    <div class="modal-body">
+      <div class="field"><label>Module Path</label><input type="text" id="put-sym-mod" placeholder="src/math.ts" /></div>
+      <div class="field"><label>Symbol Source (1 top-level declaration)</label><textarea class="in" id="put-sym-text" rows="5" placeholder="export function price(x: number): number { return x * 10; }"></textarea></div>
+      <div class="row-flex" style="justify-content:flex-end;margin-top:6px">
+        <button class="btn btn-sm" onclick="closeModal('modal-put-sym')">Cancel</button>
+        <button class="btn btn-sm btn-ink" onclick="putSymbol()">Save Symbol</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const S = {
+  inst: null,
+  repo: null,
+  repoData: null,
+  branch: 'main',
+  view: 'repos',
+  symbols: [],
+  activeMod: null,
+  symMode: 'cards',
+  activeMergeId: null,
+  queryHits: [],
+};
+
+function esc(s) {
+  return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+function shortHash(h) { return h ? String(h).slice(0, 16) : '—'; }
+
+async function apiGet(path) {
+  const r = await fetch(path);
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
+  return data;
+}
+async function callTool(tool, args = {}) {
+  const r = await fetch('/api/v1/call/' + encodeURIComponent(tool), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(args),
+  });
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
+  return data;
+}
+
+let toastTimer;
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 3200);
+}
+
+function openModal(id) {
+  document.getElementById(id).classList.add('open');
+  if (id === 'modal-branch' && S.repoData) {
+    const sel = document.getElementById('new-br-from');
+    sel.innerHTML = S.repoData.branches.map(b => `<option value="${esc(b.name)}"${b.name===S.branch?' selected':''}>${esc(b.name)}</option>`).join('');
+  }
+  if (id === 'modal-put-sym' && S.activeMod) {
+    document.getElementById('put-sym-mod').value = S.activeMod;
+  }
+  const inp = document.querySelector('#' + id + ' input');
+  if (inp) setTimeout(() => inp.focus(), 20);
+}
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+function showView(view) {
+  S.view = view;
+  document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+  document.getElementById('view-' + view).classList.add('active');
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.view === view));
+  updateCrumb();
+  if (view === 'repos' || view === 'overview') setTimeout(drawSparks, 10);
+}
+
+function updateCrumb() {
+  const c = document.getElementById('crumb');
+  if (!S.repo || S.view === 'repos') {
+    c.innerHTML = `<a onclick="goRepos()">Conclave</a><span class="sep">/</span><span>Repositories</span>`;
+    return;
+  }
+  const titles = { overview:'Overview', symbols:'Symbols & Modules', merge:'Merges', query:'Query & Blast Graph', sandboxes:'Checks & Sandboxes' };
+  c.innerHTML = `<a onclick="goRepos()">Conclave</a><span class="sep">/</span><a onclick="goRepoView('overview')">${esc(S.repo)}</a><span class="sep">/</span><span>${titles[S.view]||S.view}</span><span class="sub">branch: ${esc(S.branch)}</span>`;
+}
+
+async function refreshInstance() {
+  S.inst = await apiGet('/api/v1/ui/state');
+  document.getElementById('runtime-tag').textContent = S.inst.runtime;
+  document.getElementById('nav-repo-count').textContent = S.inst.repos.length;
+  document.getElementById('kpi-repos').textContent = S.inst.repos.length;
+  document.getElementById('kpi-total-syms').textContent = S.inst.total_symbols;
+  document.getElementById('kpi-inst-merges').textContent = S.inst.open_merges;
+  document.getElementById('kpi-inst-merges-d').textContent = S.inst.open_merges + ' open';
+  document.getElementById('kpi-inst-conf').textContent = S.inst.unresolved_conflicts;
+  const cd = document.getElementById('kpi-inst-conf-d');
+  cd.textContent = S.inst.unresolved_conflicts ? (S.inst.unresolved_conflicts + ' blocked') : 'clean';
+  cd.className = 'spark-delta ' + (S.inst.unresolved_conflicts ? 'bad' : 'ok');
+
+  const sw = document.getElementById('repo-switcher');
+  sw.innerHTML = `<option value="">All Repositories (${S.inst.repos.length})</option>` +
+    S.inst.repos.map(item => `<option value="${esc(item.repo.name)}"${item.repo.name===S.repo?' selected':''}>${esc(item.repo.name)}</option>`).join('');
+
+  renderReposTable();
+}
+
+function renderReposTable() {
+  const wrap = document.getElementById('repos-table-wrap');
+  const list = S.inst?.repos || [];
+  document.getElementById('repos-table-count').textContent = list.length;
+  if (!list.length) {
+    wrap.innerHTML = `<div class="empty">
+      <div class="empty-title">No repositories yet</div>
+      <p style="margin:0 0 14px">Create an empty repository or import a GitHub repo to parse TypeScript/JavaScript symbols into Alakir CAS.</p>
+      <div class="row-flex" style="justify-content:center">
+        <button class="btn btn-sm" onclick="openModal('modal-gh')">Import from GitHub</button>
+        <button class="btn btn-sm btn-ink" onclick="openModal('modal-repo')">+ New Repo</button>
+      </div>
+    </div>`;
+    return;
+  }
+  const rows = list.map(item => {
+    const r = item.repo;
+    const gh = r.github_remote ? `<span class="badge b-mut">${esc(r.github_remote)}</span>` : '<span class="mut">—</span>';
+    const mergeBadge = item.unresolved_conflicts > 0
+      ? `<span class="badge b-bad">${item.unresolved_conflicts} conflicts</span>`
+      : item.open_merges > 0
+        ? `<span class="badge b-warn">${item.open_merges} open</span>`
+        : `<span class="badge b-ok">clean</span>`;
+    const chk = item.last_check
+      ? `<span class="badge ${item.last_check.ok?'b-ok':'b-bad'}">${item.last_check.ok?'pass':'fail'} · ${item.last_check.duration_ms}ms</span>`
+      : '<span class="mut">—</span>';
+    return `<tr>
+      <td><a onclick="openRepo('${esc(r.name)}')"><b>${esc(r.name)}</b></a>${r.description?`<div class="mut" style="font-size:11.5px">${esc(r.description)}</div>`:''}</td>
+      <td>${gh}</td>
+      <td class="num">${item.branches}</td>
+      <td class="num">${item.symbols}</td>
+      <td>${mergeBadge}</td>
+      <td>${chk}</td>
+      <td><div class="row-flex">
+        <button class="btn btn-xs" onclick="openRepo('${esc(r.name)}')">Open</button>
+        <button class="btn btn-xs btn-bad" onclick="deleteRepo('${esc(r.name)}')">Delete</button>
+      </div></td>
+    </tr>`;
+  }).join('');
+  wrap.innerHTML = `<table><thead><tr><th>Repository</th><th>GitHub Remote</th><th>Branches</th><th>Symbols</th><th>Merges</th><th>Last Check</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+async function openRepo(name, view = 'overview', branch = null) {
+  S.repo = name;
+  document.getElementById('repo-switcher').value = name;
+  document.getElementById('repo-nav-block').style.display = 'block';
+  document.getElementById('nav-repo-label').textContent = name;
+  try {
+    S.repoData = await apiGet('/api/v1/ui/repo/' + encodeURIComponent(name));
+    const brNames = S.repoData.branches.map(b => b.name);
+    if (branch && brNames.includes(branch)) S.branch = branch;
+    else if (!brNames.includes(S.branch)) S.branch = S.repoData.repo.default_branch || brNames[0] || 'main';
+    renderRepoChrome();
+    await loadBranchSymbols();
+    renderRepoViews();
+    showView(view);
+    history.replaceState(null, '', '/ui/r/' + encodeURIComponent(name));
+  } catch (e) {
+    toast('Failed to open repo: ' + e.message);
+    goRepos();
+  }
+}
+
+function onRepoSwitch(val) {
+  if (!val) goRepos();
+  else openRepo(val, S.view === 'repos' ? 'overview' : S.view);
+}
+
+function goRepos() {
+  S.repo = null;
+  S.repoData = null;
+  document.getElementById('repo-switcher').value = '';
+  document.getElementById('repo-nav-block').style.display = 'none';
+  history.replaceState(null, '', '/ui');
+  showView('repos');
+  refreshInstance();
+}
+
+function goRepoView(view) {
+  if (!S.repo) return goRepos();
+  showView(view);
+  if (view === 'query' && !S.queryHits.length) runQuery();
+}
+
+function renderRepoChrome() {
+  const d = S.repoData;
+  if (!d) return;
+  const openMerges = d.merges.filter(m => m.status === 'open');
+  const conflicts = openMerges.reduce((acc, m) => acc + m.start.conflicts.filter(c => !(c.key in m.resolved)).length, 0);
+  const cb = document.getElementById('nav-conflict-badge');
+  cb.textContent = conflicts || openMerges.length;
+  cb.className = conflicts > 0 ? 'nav-meta bad' : 'nav-meta';
+
+  const lastChk = d.checks.length ? d.checks[d.checks.length - 1] : null;
+  const chb = document.getElementById('nav-check-badge');
+  chb.textContent = lastChk ? (lastChk.duration_ms + 'ms') : '—';
+  chb.className = lastChk ? ('nav-meta ' + (lastChk.ok ? 'live' : 'bad')) : 'nav-meta';
+
+  document.getElementById('nav-br-count').textContent = d.branches.length;
+  document.getElementById('sidebar-branches').innerHTML = d.branches.map(b => {
+    const syms = Object.keys(b.working_tree?.symbols || {}).length;
+    return `<div class="nav-thread${b.name===S.branch?' active':''}" onclick="selectBranch('${esc(b.name)}')">
+      <div class="nav-thread-top">
+        <span class="nav-thread-title"><span class="dot ${b.name===S.branch?'dot-run':'dot-ok'}"></span> ${esc(b.name)}</span>
+        <span class="nav-meta">${b.db_branch ? 'db:' + esc(b.db_branch.split('--').pop()) : ''}</span>
+      </div>
+      <div class="nav-thread-sub">${esc(shortHash(b.head))} · ${syms} syms</div>
+    </div>`;
+  }).join('');
+}
+
+async function selectBranch(name) {
+  S.branch = name;
+  renderRepoChrome();
+  await loadBranchSymbols();
+  renderRepoViews();
+  updateCrumb();
+  toast('Active branch: ' + S.repo + '/' + name);
+}
+
+async function loadBranchSymbols() {
+  if (!S.repo) return;
+  try {
+    S.symbols = await callTool('symbol_query', { repo: S.repo, branch: S.branch, query: '' });
+  } catch (_) {
+    S.symbols = [];
+  }
+  document.getElementById('nav-sym-count').textContent = S.symbols.length;
+}
+
+function renderRepoViews() {
+  renderOverview();
+  renderSymbolsView();
+  renderMergesView();
+  renderSandboxesView();
+}
+
+function renderOverview() {
+  const d = S.repoData;
+  if (!d) return;
+  const activeBr = d.branches.find(b => b.name === S.branch) || d.branches[0];
+  const mods = new Set(S.symbols.map(s => s.version.module));
+  document.getElementById('ov-branch-tag').textContent = S.branch;
+  document.getElementById('ov-kpi-syms').textContent = S.symbols.length;
+  document.getElementById('ov-kpi-mods').textContent = mods.size + ' modules';
+
+  const openMerges = d.merges.filter(m => m.status === 'open');
+  const conflicts = openMerges.reduce((a, m) => a + m.start.conflicts.filter(c => !(c.key in m.resolved)).length, 0);
+  document.getElementById('ov-kpi-merges').textContent = openMerges.length;
+  const kc = document.getElementById('ov-kpi-conf');
+  kc.textContent = conflicts ? (conflicts + ' conflicts') : 'clean';
+  kc.className = 'spark-delta ' + (conflicts ? 'bad' : 'ok');
+
+  const lastChk = d.checks.length ? d.checks[d.checks.length - 1] : null;
+  document.getElementById('ov-kpi-chk-ms').textContent = lastChk ? (lastChk.duration_ms + 'ms') : '—';
+  const ks = document.getElementById('ov-kpi-chk-st');
+  ks.textContent = lastChk ? (lastChk.ok ? 'pass' : 'fail') : 'none';
+  ks.className = 'spark-delta ' + (lastChk ? (lastChk.ok ? 'ok' : 'bad') : '');
+  document.getElementById('ov-kpi-chk-sub').textContent = lastChk
+    ? `${lastChk.affected_tests.length} affected · ${lastChk.skipped_tests.length} skipped`
+    : 'no checks run yet';
+
+  const layers = d.branches.filter(b => b.env_layer).length;
+  document.getElementById('ov-kpi-layers').textContent = layers;
+  document.getElementById('ov-br-count').textContent = d.branches.length;
+  document.getElementById('ov-prim-db').textContent = d.branches.filter(b => b.db_branch).length + ' branches';
+  document.getElementById('ov-prim-chk').textContent = d.checks.length + ' checks';
+
+  document.getElementById('ov-branches-body').innerHTML = d.branches.map(b => {
+    const syms = Object.keys(b.working_tree?.symbols || {}).length;
+    const isDef = b.name === d.repo.default_branch;
+    return `<tr>
+      <td><a onclick="selectBranch('${esc(b.name)}');goRepoView('symbols')"><b>${esc(b.name)}</b></a>${b.name===S.branch?' <span class="badge b-run">active</span>':''}</td>
+      <td class="mono mut">${esc(shortHash(b.head))}</td>
+      <td class="num">${syms}</td>
+      <td class="mono">${b.env_layer?`<span class="badge b-purp">${esc(shortHash(b.env_layer))}</span>`:'<span class="mut">—</span>'}</td>
+      <td class="mono">${b.db_branch?`<span class="badge b-teal">${esc(b.db_branch)}</span>`:'<span class="mut">—</span>'}</td>
+      <td><div class="row-flex">
+        <a class="btn btn-xs" href="/preview/${encodeURIComponent(S.repo)}/${encodeURIComponent(b.name)}/" target="_blank">Preview ↗</a>
+        ${!isDef?`<button class="btn btn-xs btn-bad" onclick="deleteBranch('${esc(b.name)}')">Delete</button>`:''}
+      </div></td>
+    </tr>`;
+  }).join('');
+
+  const mBody = document.getElementById('ov-merges-body');
+  if (!d.merges.length) {
+    mBody.innerHTML = `<tr><td colspan="4" class="mut">No merge sessions yet.</td></tr>`;
+  } else {
+    mBody.innerHTML = d.merges.slice().reverse().slice(0, 8).map(m => {
+      const unres = m.start.conflicts.filter(c => !(c.key in m.resolved)).length;
+      const openRev = m.start.review_items.filter(r => !(r.id in m.acked_reviews)).length;
+      const st = m.status === 'finished'
+        ? '<span class="badge b-ok">finished</span>'
+        : unres > 0 ? `<span class="badge b-bad">${unres} conflicts</span>` : '<span class="badge b-run">ready</span>';
+      return `<tr>
+        <td><a onclick="openMerge('${esc(m.start.id)}')"><code>${esc(m.start.id.slice(0, 12))}</code></a></td>
+        <td class="mono">${esc(m.start.source_branch)} → ${esc(m.start.target_branch)}</td>
+        <td>${st}</td>
+        <td>${openRev ? `<span class="badge b-warn">${openRev} open</span>` : '<span class="mut">0</span>'}</td>
+      </tr>`;
+    }).join('');
+  }
+}
+
+function renderSymbolsView() {
+  const byMod = {};
+  for (const s of S.symbols) {
+    (byMod[s.version.module] ||= []).push(s);
+  }
+  const mods = Object.keys(byMod).sort();
+  document.getElementById('sym-mod-count').textContent = mods.length;
+  if (!mods.length) {
+    document.getElementById('sym-mod-list').innerHTML = `<div class="empty">No TS/JS modules on <b>${esc(S.branch)}</b></div>`;
+    document.getElementById('sym-mod-title').textContent = 'No symbols';
+    document.getElementById('sym-cards-wrap').innerHTML = `<div class="empty">Push files via CLI, MCP <code>import_files</code>, or click <b>+ Put Symbol</b>.</div>`;
+    return;
+  }
+  if (!S.activeMod || !byMod[S.activeMod]) S.activeMod = mods[0];
+
+  document.getElementById('sym-mod-list').innerHTML = mods.map(m =>
+    `<div class="mod-item${m===S.activeMod?' active':''}" onclick="pickMod('${esc(m)}')"><span>${esc(m)}</span><span class="badge b-mut">${byMod[m].length}</span></div>`
+  ).join('');
+
+  const list = byMod[S.activeMod] || [];
+  document.getElementById('sym-mod-title').innerHTML = `${esc(S.activeMod)} <span class="badge b-mut">${list.length} symbols</span>`;
+  document.getElementById('sym-cards-wrap').innerHTML = list.map(s => {
+    const refs = (s.version.refs || []).map(r => `<span class="badge b-mut">${esc(r)}</span>`).join(' ');
+    return `<div class="panel" style="margin-bottom:12px">
+      <div class="panel-head">
+        <div class="panel-title">
+          <span class="badge b-run">${esc(s.version.kind)}</span>
+          <b>${esc(s.version.name)}</b>
+          ${s.version.exported?'<span class="badge b-ok">export</span>':''}
+        </div>
+        <div class="row-flex">
+          <span class="panel-meta">key: ${esc(s.key)}</span>
+          <span class="badge b-mut">${esc(shortHash(s.hash))}</span>
+        </div>
+      </div>
+      <div class="panel-body">
+        <pre class="code">${esc(s.version.text)}</pre>
+        ${refs?`<div class="row-flex" style="margin-top:8px"><span class="mut mono" style="font-size:11px">refs:</span> ${refs}</div>`:''}
+      </div>
+    </div>`;
+  }).join('');
+
+  if (S.symMode === 'assembled') loadAssembledModule();
+}
+
+function pickMod(m) {
+  S.activeMod = m;
+  renderSymbolsView();
+}
+
+async function setSymMode(mode) {
+  S.symMode = mode;
+  document.getElementById('sym-cards-wrap').style.display = mode === 'cards' ? 'block' : 'none';
+  document.getElementById('sym-assembled-wrap').style.display = mode === 'assembled' ? 'block' : 'none';
+  document.getElementById('btn-sym-cards').classList.toggle('btn-on', mode === 'cards');
+  document.getElementById('btn-sym-assembled').classList.toggle('btn-on', mode === 'assembled');
+  if (mode === 'assembled') await loadAssembledModule();
+}
+
+async function loadAssembledModule() {
+  if (!S.repo || !S.activeMod) return;
+  try {
+    const res = await callTool('assemble_module', { repo: S.repo, branch: S.branch, module: S.activeMod });
+    document.getElementById('sym-assembled-code').textContent = res.source || '';
+  } catch (e) {
+    document.getElementById('sym-assembled-code').textContent = '// error: ' + e.message;
+  }
+}
+
+function renderMergesView() {
+  const d = S.repoData;
+  if (!d) return;
+  const opts = d.branches.map(b => `<option value="${esc(b.name)}">${esc(b.name)}</option>`).join('');
+  const srcSel = document.getElementById('merge-src');
+  const tgtSel = document.getElementById('merge-tgt');
+  srcSel.innerHTML = opts;
+  tgtSel.innerHTML = opts;
+  if (d.branches.length > 1) {
+    srcSel.value = d.branches.find(b => b.name !== d.repo.default_branch)?.name || d.branches[0].name;
+    tgtSel.value = d.repo.default_branch;
+  }
+
+  const bar = document.getElementById('merge-list-bar');
+  if (!d.merges.length) {
+    bar.innerHTML = `<span class="mut">No merges in <b>${esc(S.repo)}</b> yet. Start one above.</span>`;
+    document.getElementById('merge-detail-wrap').innerHTML = '';
+    return;
+  }
+  if (!S.activeMergeId || !d.merges.some(m => m.start.id === S.activeMergeId)) {
+    S.activeMergeId = d.merges[d.merges.length - 1].start.id;
+  }
+  bar.innerHTML = d.merges.slice().reverse().map(m => {
+    const unres = m.start.conflicts.filter(c => !(c.key in m.resolved)).length;
+    const on = m.start.id === S.activeMergeId ? ' btn-on' : '';
+    return `<button class="btn btn-xs${on}" onclick="openMerge('${esc(m.start.id)}')">
+      <code>${esc(m.start.id.slice(0,10))}</code> ${esc(m.start.source_branch)}→${esc(m.start.target_branch)}
+      ${m.status==='finished'?'<span class="badge b-ok">done</span>':unres?`<span class="badge b-bad">${unres}</span>`:'<span class="badge b-run">ready</span>'}
+    </button>`;
+  }).join('');
+
+  const m = d.merges.find(x => x.start.id === S.activeMergeId);
+  if (!m) return;
+  const unres = m.start.conflicts.filter(c => !(c.key in m.resolved)).length;
+  const canFinish = m.status === 'open' && unres === 0;
+
+  const conflictsHtml = m.start.conflicts.length
+    ? m.start.conflicts.map(c => {
+        const res = m.resolved[c.key];
+        const statusBadge = res
+          ? `<span class="badge b-ok">resolved · ${esc(res.choice)}</span>`
+          : `<span class="badge b-bad">unresolved</span>`;
+        const fields = (c.fields || []).map(f => `<span class="badge b-mut">${esc(f)}</span>`).join(' ');
+        return `<div class="panel">
+          <div class="panel-head">
+            <div class="panel-title">${statusBadge} <b>${esc(c.name)}</b> <span class="panel-meta">${esc(c.module)} · ${esc(c.key)}</span> ${fields}</div>
+            ${m.status==='open'?`<div class="row-flex">
+              <button class="btn btn-xs" onclick="resolveConflict('${esc(m.start.id)}','${esc(c.key)}','take_ours')">Take ours</button>
+              <button class="btn btn-xs" onclick="resolveConflict('${esc(m.start.id)}','${esc(c.key)}','take_theirs')">Take theirs</button>
+              <button class="btn btn-xs" onclick="resolveConflict('${esc(m.start.id)}','${esc(c.key)}','take_base')">Take base</button>
+              <button class="btn btn-xs btn-bad" onclick="resolveConflict('${esc(m.start.id)}','${esc(c.key)}','delete')">Delete</button>
+            </div>`:''}
+          </div>
+          <div class="panel-body">
+            <div class="merge-grid-3">
+              <div class="diff-col"><div class="diff-col-head"><span>OURS (${esc(m.start.target_branch)})</span></div><pre class="code">${esc(c.ours?.text ?? '<deleted>')}</pre></div>
+              <div class="diff-col"><div class="diff-col-head"><span>THEIRS (${esc(m.start.source_branch)})</span></div><pre class="code">${esc(c.theirs?.text ?? '<deleted>')}</pre></div>
+              <div class="diff-col"><div class="diff-col-head"><span>BASE (LCA)</span></div><pre class="code">${esc(c.base?.text ?? '<none>')}</pre></div>
+            </div>
+          </div>
+        </div>`;
+      }).join('')
+    : `<div class="panel"><div class="panel-body"><span class="badge b-ok">0 conflicts</span> Clean 3-way symbol merge.</div></div>`;
+
+  const revHtml = m.start.review_items.length
+    ? m.start.review_items.map(r => {
+        const acked = r.id in m.acked_reviews;
+        return `<tr>
+          <td>${acked?'<span class="badge b-ok">acked</span>':'<span class="badge b-warn">open</span>'}</td>
+          <td class="mono">${esc(r.caller_module)} :: <b>${esc(r.caller_name)}</b></td>
+          <td>${esc(r.reason)}</td>
+          <td>${!acked && m.status==='open'?`<button class="btn btn-xs" onclick="ackReview('${esc(m.start.id)}','${esc(r.id)}')">Ack</button>`:'<span class="mut">—</span>'}</td>
+        </tr>`;
+      }).join('')
+    : `<tr><td colspan="4" class="mut">No caller blast-radius review items.</td></tr>`;
+
+  document.getElementById('merge-detail-wrap').innerHTML = `
+    <div class="panel">
+      <div class="panel-head">
+        <div class="panel-title">
+          <code>${esc(m.start.id)}</code>
+          <span class="mono">${esc(m.start.source_branch)} → ${esc(m.start.target_branch)}</span>
+          <span class="badge ${m.status==='finished'?'b-ok':unres?'b-bad':'b-run'}">${m.status==='finished'?'finished · '+shortHash(m.finish_commit):unres?unres+' unresolved':'ready to finish'}</span>
+        </div>
+        ${m.status==='open'?`<button class="btn btn-sm btn-ink" ${canFinish?'':'disabled'} onclick="finishMerge('${esc(m.start.id)}')">Finish Merge → Commit</button>`:''}
+      </div>
+    </div>
+    ${conflictsHtml}
+    <div class="panel">
+      <div class="panel-head"><div class="panel-title">Caller Blast-Radius Review Items</div><span class="panel-meta">${m.start.review_items.length} items</span></div>
+      <table><thead><tr><th>Status</th><th>Caller</th><th>Reason</th><th>Action</th></tr></thead><tbody>${revHtml}</tbody></table>
+    </div>`;
+}
+
+function openMerge(id) {
+  S.activeMergeId = id;
+  goRepoView('merge');
+  renderMergesView();
+}
+
+function applyQuery(q) {
+  document.getElementById('q-input').value = q;
+  runQuery();
+}
+
+async function runQuery() {
+  if (!S.repo) return;
+  const q = document.getElementById('q-input').value.trim();
+  try {
+    S.queryHits = await callTool('symbol_query', { repo: S.repo, branch: S.branch, query: q });
+    const wrap = document.getElementById('q-results-wrap');
+    if (!S.queryHits.length) {
+      wrap.innerHTML = `<div class="empty">No matching symbols for <code>${esc(q||'(all)')}</code></div>`;
+    } else {
+      wrap.innerHTML = `<table><thead><tr><th>Kind</th><th>Symbol</th><th>Module</th><th>Refs</th><th>Key</th></tr></thead><tbody>` +
+        S.queryHits.map(h => `<tr>
+          <td><span class="badge b-run">${esc(h.version.kind)}</span></td>
+          <td><b>${esc(h.version.name)}</b></td>
+          <td class="mono">${esc(h.version.module)}</td>
+          <td class="mono mut">${esc((h.version.refs||[]).slice(0,6).join(', ')||'—')}</td>
+          <td class="mono mut">${esc(h.key)}</td>
+        </tr>`).join('') + `</tbody></table>`;
+    }
+    renderGraph(S.queryHits);
+  } catch (e) {
+    toast('Query error: ' + e.message);
+  }
+}
+
+function renderGraph(hits) {
+  const stage = document.getElementById('q-graph-stage');
+  const syms = hits.slice(0, 12);
+  if (!syms.length) {
+    stage.innerHTML = `<div class="mut mono" style="font-size:12px">No nodes to visualize.</div>`;
+    return;
+  }
+  const byName = new Map();
+  syms.forEach((s, i) => byName.set(s.version.name, i));
+  const cols = Math.min(4, syms.length);
+  const rows = Math.ceil(syms.length / cols);
+  const w = Math.max(620, cols * 190 + 40);
+  const h = Math.max(150, rows * 92 + 40);
+
+  const pos = syms.map((_, i) => ({
+    x: 24 + (i % cols) * 185,
+    y: 24 + Math.floor(i / cols) * 86,
+  }));
+
+  let edges = '';
+  let edgeCount = 0;
+  syms.forEach((s, i) => {
+    for (const r of (s.version.refs || [])) {
+      if (byName.has(r) && byName.get(r) !== i) {
+        const j = byName.get(r);
+        edges += `<line x1="${pos[i].x+78}" y1="${pos[i].y+24}" x2="${pos[j].x+78}" y2="${pos[j].y+24}" stroke="#1b4fd8" stroke-width="1.4" stroke-dasharray="3,2" opacity="0.7" />`;
+        edgeCount++;
+      }
+    }
+  });
+  const nodes = syms.map((s, i) => {
+    const p = pos[i];
+    const fill = s.version.kind === 'function' ? '#fdfcfa' : '#f2efe7';
+    return `<g transform="translate(${p.x},${p.y})">
+      <rect width="156" height="48" rx="3" fill="${fill}" stroke="#10263a" stroke-width="1.2" />
+      <rect width="156" height="4" rx="1" fill="#1b4fd8" />
+      <text x="10" y="23" font-family="ui-monospace,monospace" font-size="11.5" font-weight="700" fill="#10263a">${esc(s.version.name.slice(0,18))}</text>
+      <text x="10" y="39" font-family="ui-monospace,monospace" font-size="9.5" fill="#6c7c8c">${esc(s.version.module.slice(0,22))}</text>
+    </g>`;
+  }).join('');
+
+  document.getElementById('q-graph-meta').textContent = `${syms.length} nodes · ${edgeCount} edges`;
+  stage.innerHTML = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${edges}${nodes}</svg>`;
+}
+
+function renderSandboxesView() {
+  const d = S.repoData;
+  if (!d) return;
+  const br = d.branches.find(b => b.name === S.branch);
+  document.getElementById('sb-branch-meta').innerHTML = [
+    `<span class="badge b-run">branch: ${esc(S.branch)}</span>`,
+    br?.env_layer ? `<span class="badge b-purp">ALSB: ${esc(shortHash(br.env_layer))}</span>` : `<span class="badge b-mut">no ALSB layer</span>`,
+    br?.db_branch ? `<span class="badge b-teal">DB: ${esc(br.db_branch)}</span>` : '',
+  ].join(' ');
+  document.getElementById('sb-env-json').textContent = d.env_json || '// No .conclave/env.json found on default branch';
+
+  const wrap = document.getElementById('sb-checks-wrap');
+  if (!d.checks.length) {
+    wrap.innerHTML = `<div class="empty">No sandbox checks run yet. Click <b>▶ Run Check</b> to execute in an Alakir Ephemeral Sandbox.</div>`;
+    return;
+  }
+  wrap.innerHTML = d.checks.slice().reverse().slice(0, 8).map(c => `
+    <div style="padding:12px 15px;border-bottom:1px solid var(--rule-2)">
+      <div class="row-flex" style="justify-content:space-between;margin-bottom:8px">
+        <div class="row-flex">
+          <span class="badge ${c.ok?'b-ok':'b-bad'}">${c.ok?'PASS':'FAIL'} (exit ${c.exit_code})</span>
+          <span class="badge b-mut">${esc(c.branch)}</span>
+          <span class="badge b-run">${c.duration_ms}ms</span>
+        </div>
+        <span class="mono mut" style="font-size:11px">${c.affected_tests.length} affected · ${c.skipped_tests.length} skipped</span>
+      </div>
+      ${(c.stdout||c.stderr)?`<pre class="code">${esc((c.stdout||'')+(c.stderr?'\n'+c.stderr:''))}</pre>`:''}
+    </div>
+  `).join('');
+}
+
+// ── Live Mutations ───────────────────────────────────────────────────────────
+
+async function createRepo() {
+  const name = document.getElementById('new-repo-name').value.trim();
+  const description = document.getElementById('new-repo-desc').value.trim() || undefined;
+  const github_remote = document.getElementById('new-repo-gh').value.trim() || undefined;
+  if (!name) return toast('Repo slug is required');
+  try {
+    await callTool('repo_create', { name, description, github_remote });
+    closeModal('modal-repo');
+    document.getElementById('new-repo-name').value = '';
+    document.getElementById('new-repo-desc').value = '';
+    document.getElementById('new-repo-gh').value = '';
+    toast('Created repo ' + name);
+    await refreshInstance();
+    await openRepo(name);
+  } catch (e) { toast('Error: ' + e.message); }
+}
+
+async function deleteRepo(name) {
+  if (!confirm('Delete repository "' + name + '" and all its branches/merges?')) return;
+  try {
+    await callTool('repo_delete', { name });
+    toast('Deleted repo ' + name);
+    if (S.repo === name) goRepos();
+    else await refreshInstance();
+  } catch (e) { toast('Error: ' + e.message); }
+}
+
+async function importGithub() {
+  const url = document.getElementById('gh-url').value.trim();
+  const repo = document.getElementById('gh-repo').value.trim() || undefined;
+  const ref = document.getElementById('gh-ref').value.trim() || 'main';
+  const branch = document.getElementById('gh-branch').value.trim() || 'main';
+  if (!url) return toast('GitHub repo/URL is required');
+  toast('Cloning ' + url + '…');
+  try {
+    const res = await callTool('github_import', { url, repo, ref, branch });
+    closeModal('modal-gh');
+    toast(`Imported ${res.symbols_written} symbols into ${res.repo}/${res.branch}`);
+    await refreshInstance();
+    await openRepo(res.repo, 'symbols', res.branch);
+  } catch (e) { toast('Import failed: ' + e.message); }
+}
+
+async function createBranch() {
+  if (!S.repo) return;
+  const name = document.getElementById('new-br-name').value.trim();
+  const from = document.getElementById('new-br-from').value;
+  if (!name) return toast('Branch name is required');
+  try {
+    await callTool('branch_create', { repo: S.repo, name, from });
+    closeModal('modal-branch');
+    document.getElementById('new-br-name').value = '';
+    toast(`Forked ${S.repo}/${name} from ${from}`);
+    await openRepo(S.repo, S.view, name);
+  } catch (e) { toast('Error: ' + e.message); }
+}
+
+async function deleteBranch(name) {
+  if (!S.repo || !confirm(`Delete branch ${S.repo}/${name}?`)) return;
+  try {
+    await callTool('branch_delete', { repo: S.repo, name });
+    toast('Deleted branch ' + name);
+    await openRepo(S.repo, S.view);
+  } catch (e) { toast('Error: ' + e.message); }
+}
+
+async function putSymbol() {
+  if (!S.repo) return;
+  const module = document.getElementById('put-sym-mod').value.trim();
+  const text = document.getElementById('put-sym-text').value;
+  if (!module || !text.trim()) return toast('Module and symbol source are required');
+  try {
+    const res = await callTool('symbol_put', { repo: S.repo, branch: S.branch, module, text });
+    closeModal('modal-put-sym');
+    document.getElementById('put-sym-text').value = '';
+    S.activeMod = module;
+    toast(`Saved ${res.version.kind} ${res.version.name} (${res.key})`);
+    await openRepo(S.repo, 'symbols', S.branch);
+  } catch (e) { toast('Error: ' + e.message); }
+}
+
+async function startMerge() {
+  if (!S.repo) return;
+  const source = document.getElementById('merge-src').value;
+  const target = document.getElementById('merge-tgt').value;
+  try {
+    const m = await callTool('merge_start', { repo: S.repo, source, target });
+    S.activeMergeId = m.start.id;
+    toast(`Started merge ${m.start.id} (${m.start.conflicts.length} conflicts)`);
+    await openRepo(S.repo, 'merge', S.branch);
+  } catch (e) { toast('Error: ' + e.message); }
+}
+
+async function resolveConflict(merge_id, key, choice) {
+  try {
+    await callTool('merge_resolve', { merge_id, key, resolution: { choice } });
+    toast('Resolved conflict: ' + choice);
+    await openRepo(S.repo, 'merge', S.branch);
+  } catch (e) { toast('Error: ' + e.message); }
+}
+
+async function ackReview(merge_id, review_id) {
+  try {
+    await callTool('merge_ack', { merge_id, review_id });
+    toast('Acknowledged caller review');
+    await openRepo(S.repo, 'merge', S.branch);
+  } catch (e) { toast('Error: ' + e.message); }
+}
+
+async function finishMerge(merge_id) {
+  try {
+    const c = await callTool('merge_finish', { merge_id, author: 'ui' });
+    toast('Finalized 2-parent merge commit ' + shortHash(c.id));
+    await openRepo(S.repo, 'merge', S.branch);
+  } catch (e) { toast('Error: ' + e.message); }
+}
+
+async function buildEnv() {
+  if (!S.repo) return;
+  toast('Building ALSB CAS layer in sandbox…');
+  try {
+    const res = await callTool('env_build', { repo: S.repo, branch: S.branch });
+    toast(`Captured layer ${shortHash(res.layer_digest)} (${res.duration_ms}ms)`);
+    await openRepo(S.repo, 'sandboxes', S.branch);
+  } catch (e) { toast('env_build: ' + e.message); }
+}
+
+async function runCheck() {
+  if (!S.repo) return;
+  toast('Running incremental sandbox check…');
+  try {
+    const res = await callTool('check_run', { repo: S.repo, branch: S.branch });
+    toast(`${res.ok?'PASS':'FAIL'} in ${res.duration_ms}ms (${res.affected_tests.length} affected)`);
+    await openRepo(S.repo, 'sandboxes', S.branch);
+  } catch (e) { toast('check_run: ' + e.message); }
+}
+
+async function startPreview() {
+  if (!S.repo) return;
+  try {
+    const res = await callTool('preview_start', { repo: S.repo, branch: S.branch });
+    window.open(res.url, '_blank');
+  } catch (e) { toast('preview_start: ' + e.message); }
+}
+
+// ── ⌘K Palette ───────────────────────────────────────────────────────────────
+
+function openPalette() {
+  openModal('palette');
+  const inp = document.getElementById('pal-in');
+  inp.value = '';
+  renderPalette('');
+}
+
+function renderPalette(q) {
+  const ql = q.toLowerCase();
+  const items = [];
+  for (const r of (S.inst?.repos || [])) {
+    items.push({ label: `⊞ Repo: ${r.repo.name}`, tag: `${r.symbols} syms`, act: () => openRepo(r.repo.name) });
+  }
+  if (S.repoData) {
+    for (const b of S.repoData.branches) {
+      items.push({ label: `⑂ Branch: ${S.repo}/${b.name}`, tag: shortHash(b.head), act: () => selectBranch(b.name) });
+    }
+    for (const m of S.repoData.merges) {
+      items.push({ label: `⑂ Merge: ${m.start.id} (${m.start.source_branch}→${m.start.target_branch})`, tag: m.status, act: () => openMerge(m.start.id) });
+    }
+    for (const s of S.symbols.slice(0, 60)) {
+      items.push({ label: `λ ${s.version.name} (${s.version.module})`, tag: s.version.kind, act: () => { S.activeMod = s.version.module; goRepoView('symbols'); renderSymbolsView(); } });
+    }
+  }
+  const filtered = items.filter(i => i.label.toLowerCase().includes(ql) || i.tag.toLowerCase().includes(ql)).slice(0, 24);
+  const list = document.getElementById('pal-list');
+  list.innerHTML = '';
+  filtered.forEach(i => {
+    const d = document.createElement('div');
+    d.className = 'modal-item';
+    d.innerHTML = `<span>${esc(i.label)}</span><span class="badge b-mut">${esc(i.tag)}</span>`;
+    d.onclick = () => { closeModal('palette'); i.act(); };
+    list.appendChild(d);
+  });
+}
+
+document.addEventListener('keydown', e => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openPalette(); }
+  if (e.key === 'Escape') {
+    ['palette','modal-repo','modal-gh','modal-branch','modal-put-sym'].forEach(closeModal);
+  }
+});
+
+// ── Crisp Bayer-dithered sparklines (Alakir / Djinn aesthetic) ───────────────
+
+function drawSparks() {
+  document.querySelectorAll('canvas.stone-spark').forEach(cv => {
+    if (!cv.offsetParent) return;
+    const vals = cv.dataset.series.split(',').map(Number);
+    const col = cv.dataset.color || '#10263a';
+    const dpr = window.devicePixelRatio || 1;
+    const w = cv.clientWidth || 200, h = cv.clientHeight || 28;
+    cv.width = w * dpr; cv.height = h * dpr;
+    const ctx = cv.getContext('2d');
+    ctx.scale(dpr, dpr);
+    ctx.clearRect(0, 0, w, h);
+    const min = Math.min(...vals), max = Math.max(...vals);
+    const span = (max - min) || 1;
+    const step = w / Math.max(1, vals.length - 1);
+    ctx.fillStyle = col;
+    ctx.globalAlpha = 0.16;
+    for (let x = 0; x < w; x += 2) {
+      const idx = Math.min(vals.length - 1, Math.floor(x / step));
+      const frac = (x / step) - idx;
+      const v = vals[idx] + ((vals[Math.min(vals.length - 1, idx + 1)] - vals[idx]) * frac);
+      const yTop = h - 4 - ((v - min) / span) * (h - 9);
+      for (let y = Math.ceil(yTop); y < h; y += 2) {
+        if (((x / 2) + (y / 2)) % 2 === 0) ctx.fillRect(x, y, 1, 1);
+      }
+    }
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    vals.forEach((v, i) => {
+      const x = i * step;
+      const y = h - 4 - ((v - min) / span) * (h - 9);
+      i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+  });
+}
+window.addEventListener('resize', drawSparks);
+
+async function refreshAll() {
+  await refreshInstance();
+  if (S.repo) await openRepo(S.repo, S.view, S.branch);
+  else drawSparks();
+}
+
+async function boot() {
+  await refreshInstance();
+  const path = window.location.pathname;
+  const mRepoBr = path.match(/^\/ui\/r\/([^/]+)\/branch\/([^/]+)/);
+  const mRepoQ = path.match(/^\/ui\/r\/([^/]+)\/query/);
+  const mRepo = path.match(/^\/ui\/r\/([^/]+)/);
+  const mMerge = path.match(/^\/ui\/merge\/([^/]+)/);
+
+  if (mRepoBr) {
+    await openRepo(decodeURIComponent(mRepoBr[1]), 'symbols', decodeURIComponent(mRepoBr[2]));
+  } else if (mRepoQ) {
+    await openRepo(decodeURIComponent(mRepoQ[1]), 'query');
+    runQuery();
+  } else if (mRepo) {
+    await openRepo(decodeURIComponent(mRepo[1]), 'overview');
+  } else if (mMerge) {
+    try {
+      const m = await callTool('merge_status', { merge_id: decodeURIComponent(mMerge[1]) });
+      S.activeMergeId = m.start.id;
+      await openRepo(m.start.repo, 'merge');
+    } catch (_) {
+      showView('repos');
+    }
+  } else {
+    showView('repos');
+  }
+}
+boot();
+</script>
+</body>
+</html>

@@ -1,8 +1,8 @@
 //! Storage abstraction for Conclave:
 //! - `MemoryStore`: instant in-memory backend for local dev & unit/integration tests.
 //! - `AlakirStore`: native Alakir App backend — immutable objects (symbol versions, raw files,
-//!   commits, merge starts) live in S3 CAS (`/v1/cas`), while mutable branch pointers, merge
-//!   event logs, and check results live in Mini-Neon Postgres (`/v1/db/<db>/sql`).
+//!   commits) live in globally deduplicated S3 CAS (`/v1/cas`), while repos, mutable branch
+//!   pointers, merge logs, and check results live in Mini-Neon Postgres (`/v1/db/<db>/sql`).
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -12,7 +12,7 @@ use std::sync::{Arc, RwLock};
 use anyhow::Result;
 use base64::Engine as _;
 use conclave_core::merge::{MergeEvent, MergeStart};
-use conclave_core::model::{BranchState, CheckResult, Commit, ContentHash, SymbolVersion};
+use conclave_core::model::{BranchState, CheckResult, Commit, ContentHash, Repo, SymbolVersion};
 
 use crate::alakir_sock::AlakirSockClient;
 
@@ -40,22 +40,31 @@ pub trait ConclaveStore: Send + Sync {
         })
     }
 
+    fn list_repos(&self) -> BoxFuture<'_, Result<Vec<Repo>>>;
+    fn get_repo(&self, name: &str) -> BoxFuture<'_, Result<Option<Repo>>>;
+    fn put_repo(&self, repo: Repo) -> BoxFuture<'_, Result<()>>;
+    fn delete_repo(&self, name: &str) -> BoxFuture<'_, Result<bool>>;
+
     fn put_commit(&self, commit: Commit) -> BoxFuture<'_, Result<()>>;
     fn get_commit(&self, id: &ContentHash) -> BoxFuture<'_, Result<Option<Commit>>>;
 
-    fn list_branches(&self) -> BoxFuture<'_, Result<Vec<BranchState>>>;
-    fn get_branch(&self, name: &str) -> BoxFuture<'_, Result<Option<BranchState>>>;
+    fn list_branches(&self, repo: &str) -> BoxFuture<'_, Result<Vec<BranchState>>>;
+    fn get_branch(&self, repo: &str, name: &str) -> BoxFuture<'_, Result<Option<BranchState>>>;
     fn put_branch(&self, branch: BranchState) -> BoxFuture<'_, Result<()>>;
-    fn delete_branch(&self, name: &str) -> BoxFuture<'_, Result<bool>>;
+    fn delete_branch(&self, repo: &str, name: &str) -> BoxFuture<'_, Result<bool>>;
 
     fn put_merge_start(&self, start: MergeStart) -> BoxFuture<'_, Result<()>>;
     fn get_merge_start(&self, id: &str) -> BoxFuture<'_, Result<Option<MergeStart>>>;
-    fn list_merge_starts(&self) -> BoxFuture<'_, Result<Vec<MergeStart>>>;
+    fn list_merge_starts(&self, repo: Option<&str>) -> BoxFuture<'_, Result<Vec<MergeStart>>>;
     fn append_merge_event(&self, merge_id: &str, ev: MergeEvent) -> BoxFuture<'_, Result<()>>;
     fn get_merge_events(&self, merge_id: &str) -> BoxFuture<'_, Result<Vec<MergeEvent>>>;
 
     fn append_check(&self, check: CheckResult) -> BoxFuture<'_, Result<()>>;
-    fn list_checks(&self, branch: Option<&str>) -> BoxFuture<'_, Result<Vec<CheckResult>>>;
+    fn list_checks(
+        &self,
+        repo: &str,
+        branch: Option<&str>,
+    ) -> BoxFuture<'_, Result<Vec<CheckResult>>>;
 }
 
 // ── In-Memory Store (tests & local dev) ──────────────────────────────────────
@@ -63,8 +72,9 @@ pub trait ConclaveStore: Send + Sync {
 #[derive(Default)]
 struct MemState {
     blobs: BTreeMap<ContentHash, Vec<u8>>,
+    repos: BTreeMap<String, Repo>,
     commits: BTreeMap<ContentHash, Commit>,
-    branches: BTreeMap<String, BranchState>,
+    branches: BTreeMap<(String, String), BranchState>,
     merges: BTreeMap<String, MergeStart>,
     merge_events: BTreeMap<String, Vec<MergeEvent>>,
     checks: Vec<CheckResult>,
@@ -95,6 +105,46 @@ impl ConclaveStore for MemoryStore {
         Box::pin(async move { Ok(self.inner.read().unwrap().blobs.get(&hash).cloned()) })
     }
 
+    fn list_repos(&self) -> BoxFuture<'_, Result<Vec<Repo>>> {
+        Box::pin(async move { Ok(self.inner.read().unwrap().repos.values().cloned().collect()) })
+    }
+
+    fn get_repo(&self, name: &str) -> BoxFuture<'_, Result<Option<Repo>>> {
+        let name = name.to_string();
+        Box::pin(async move { Ok(self.inner.read().unwrap().repos.get(&name).cloned()) })
+    }
+
+    fn put_repo(&self, repo: Repo) -> BoxFuture<'_, Result<()>> {
+        Box::pin(async move {
+            self.inner
+                .write()
+                .unwrap()
+                .repos
+                .insert(repo.name.clone(), repo);
+            Ok(())
+        })
+    }
+
+    fn delete_repo(&self, name: &str) -> BoxFuture<'_, Result<bool>> {
+        let name = name.to_string();
+        Box::pin(async move {
+            let mut g = self.inner.write().unwrap();
+            g.branches.retain(|(r, _), _| r != &name);
+            g.checks.retain(|c| c.repo != name);
+            let merge_ids: Vec<String> = g
+                .merges
+                .iter()
+                .filter(|(_, m)| m.repo == name)
+                .map(|(id, _)| id.clone())
+                .collect();
+            for mid in merge_ids {
+                g.merges.remove(&mid);
+                g.merge_events.remove(&mid);
+            }
+            Ok(g.repos.remove(&name).is_some())
+        })
+    }
+
     fn put_commit(&self, commit: Commit) -> BoxFuture<'_, Result<()>> {
         Box::pin(async move {
             self.inner
@@ -111,22 +161,24 @@ impl ConclaveStore for MemoryStore {
         Box::pin(async move { Ok(self.inner.read().unwrap().commits.get(&id).cloned()) })
     }
 
-    fn list_branches(&self) -> BoxFuture<'_, Result<Vec<BranchState>>> {
+    fn list_branches(&self, repo: &str) -> BoxFuture<'_, Result<Vec<BranchState>>> {
+        let repo = repo.to_string();
         Box::pin(async move {
             Ok(self
                 .inner
                 .read()
                 .unwrap()
                 .branches
-                .values()
-                .cloned()
+                .iter()
+                .filter(|((r, _), _)| r == &repo)
+                .map(|(_, b)| b.clone())
                 .collect())
         })
     }
 
-    fn get_branch(&self, name: &str) -> BoxFuture<'_, Result<Option<BranchState>>> {
-        let name = name.to_string();
-        Box::pin(async move { Ok(self.inner.read().unwrap().branches.get(&name).cloned()) })
+    fn get_branch(&self, repo: &str, name: &str) -> BoxFuture<'_, Result<Option<BranchState>>> {
+        let key = (repo.to_string(), name.to_string());
+        Box::pin(async move { Ok(self.inner.read().unwrap().branches.get(&key).cloned()) })
     }
 
     fn put_branch(&self, branch: BranchState) -> BoxFuture<'_, Result<()>> {
@@ -135,14 +187,14 @@ impl ConclaveStore for MemoryStore {
                 .write()
                 .unwrap()
                 .branches
-                .insert(branch.name.clone(), branch);
+                .insert((branch.repo.clone(), branch.name.clone()), branch);
             Ok(())
         })
     }
 
-    fn delete_branch(&self, name: &str) -> BoxFuture<'_, Result<bool>> {
-        let name = name.to_string();
-        Box::pin(async move { Ok(self.inner.write().unwrap().branches.remove(&name).is_some()) })
+    fn delete_branch(&self, repo: &str, name: &str) -> BoxFuture<'_, Result<bool>> {
+        let key = (repo.to_string(), name.to_string());
+        Box::pin(async move { Ok(self.inner.write().unwrap().branches.remove(&key).is_some()) })
     }
 
     fn put_merge_start(&self, start: MergeStart) -> BoxFuture<'_, Result<()>> {
@@ -161,7 +213,8 @@ impl ConclaveStore for MemoryStore {
         Box::pin(async move { Ok(self.inner.read().unwrap().merges.get(&id).cloned()) })
     }
 
-    fn list_merge_starts(&self) -> BoxFuture<'_, Result<Vec<MergeStart>>> {
+    fn list_merge_starts(&self, repo: Option<&str>) -> BoxFuture<'_, Result<Vec<MergeStart>>> {
+        let repo = repo.map(str::to_string);
         Box::pin(async move {
             Ok(self
                 .inner
@@ -169,6 +222,7 @@ impl ConclaveStore for MemoryStore {
                 .unwrap()
                 .merges
                 .values()
+                .filter(|m| repo.as_deref().is_none_or(|r| m.repo == r))
                 .cloned()
                 .collect())
         })
@@ -209,14 +263,19 @@ impl ConclaveStore for MemoryStore {
         })
     }
 
-    fn list_checks(&self, branch: Option<&str>) -> BoxFuture<'_, Result<Vec<CheckResult>>> {
+    fn list_checks(
+        &self,
+        repo: &str,
+        branch: Option<&str>,
+    ) -> BoxFuture<'_, Result<Vec<CheckResult>>> {
+        let repo = repo.to_string();
         let branch = branch.map(str::to_string);
         Box::pin(async move {
             let guard = self.inner.read().unwrap();
             Ok(guard
                 .checks
                 .iter()
-                .filter(|c| branch.as_deref().is_none_or(|b| c.branch == b))
+                .filter(|c| c.repo == repo && branch.as_deref().is_none_or(|b| c.branch == b))
                 .cloned()
                 .collect())
         })
@@ -226,7 +285,7 @@ impl ConclaveStore for MemoryStore {
 // ── Alakir Primitive Store (S3 CAS + Mini-Neon Postgres via ALAKIR_SOCK) ─────
 
 /// Stores immutable blobs in Alakir S3 CAS (`/v1/cas`) and structured VCS state
-/// (branches, commits, merge logs, check results) in Mini-Neon Postgres (`/v1/db/<db>/sql`).
+/// (repos, branches, commits, merge logs, check results) in Mini-Neon Postgres (`/v1/db/<db>/sql`).
 pub struct AlakirStore {
     sock: AlakirSockClient,
     db_name: String,
@@ -247,11 +306,12 @@ impl AlakirStore {
 
     async fn init_schema(&self) -> Result<()> {
         for ddl in [
-            "CREATE TABLE IF NOT EXISTS conclave_branches (name TEXT PRIMARY KEY, payload_b64 TEXT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS conclave_repos (name TEXT PRIMARY KEY, payload_b64 TEXT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS conclave_branches (id TEXT PRIMARY KEY, repo TEXT NOT NULL, name TEXT NOT NULL, payload_b64 TEXT NOT NULL)",
             "CREATE TABLE IF NOT EXISTS conclave_commits (id TEXT PRIMARY KEY, payload_b64 TEXT NOT NULL)",
-            "CREATE TABLE IF NOT EXISTS conclave_merges (id TEXT PRIMARY KEY, payload_b64 TEXT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS conclave_merges (id TEXT PRIMARY KEY, repo TEXT NOT NULL, payload_b64 TEXT NOT NULL)",
             "CREATE TABLE IF NOT EXISTS conclave_merge_events (seq BIGINT PRIMARY KEY, merge_id TEXT NOT NULL, payload_b64 TEXT NOT NULL)",
-            "CREATE TABLE IF NOT EXISTS conclave_checks (seq BIGINT PRIMARY KEY, branch TEXT NOT NULL, payload_b64 TEXT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS conclave_checks (seq BIGINT PRIMARY KEY, repo TEXT NOT NULL, branch TEXT NOT NULL, payload_b64 TEXT NOT NULL)",
         ] {
             self.sock.db_sql(&self.db_name, None, ddl).await?;
         }
@@ -260,6 +320,10 @@ impl AlakirStore {
 
     fn sql_escape(s: &str) -> String {
         s.replace('\'', "''")
+    }
+
+    fn branch_pk(repo: &str, name: &str) -> String {
+        format!("{repo}/{name}")
     }
 
     fn b64_json<T: serde::Serialize>(v: &T) -> Result<String> {
@@ -312,6 +376,120 @@ impl ConclaveStore for AlakirStore {
         })
     }
 
+    fn list_repos(&self) -> BoxFuture<'_, Result<Vec<Repo>>> {
+        Box::pin(async move {
+            let res = self
+                .sock
+                .db_sql(
+                    &self.db_name,
+                    None,
+                    "SELECT payload_b64 FROM conclave_repos ORDER BY name",
+                )
+                .await?;
+            let mut out = Vec::with_capacity(res.rows.len());
+            for row in &res.rows {
+                out.push(Self::from_b64_json(&row[0])?);
+            }
+            Ok(out)
+        })
+    }
+
+    fn get_repo(&self, name: &str) -> BoxFuture<'_, Result<Option<Repo>>> {
+        let name = name.to_string();
+        Box::pin(async move {
+            let esc = Self::sql_escape(&name);
+            let res = self
+                .sock
+                .db_sql(
+                    &self.db_name,
+                    None,
+                    &format!("SELECT payload_b64 FROM conclave_repos WHERE name = '{esc}'"),
+                )
+                .await?;
+            let Some(row) = res.rows.first() else {
+                return Ok(None);
+            };
+            Ok(Some(Self::from_b64_json(&row[0])?))
+        })
+    }
+
+    fn put_repo(&self, repo: Repo) -> BoxFuture<'_, Result<()>> {
+        Box::pin(async move {
+            let b64 = Self::b64_json(&repo)?;
+            let esc = Self::sql_escape(&repo.name);
+            let _ = self
+                .sock
+                .db_sql(
+                    &self.db_name,
+                    None,
+                    &format!("DELETE FROM conclave_repos WHERE name = '{esc}'"),
+                )
+                .await;
+            self.sock
+                .db_sql(
+                    &self.db_name,
+                    None,
+                    &format!(
+                        "INSERT INTO conclave_repos (name, payload_b64) VALUES ('{esc}', '{b64}')"
+                    ),
+                )
+                .await?;
+            Ok(())
+        })
+    }
+
+    fn delete_repo(&self, name: &str) -> BoxFuture<'_, Result<bool>> {
+        let name = name.to_string();
+        Box::pin(async move {
+            let esc = Self::sql_escape(&name);
+            let merges = self.list_merge_starts(Some(&name)).await?;
+            for m in merges {
+                let mid = Self::sql_escape(&m.id);
+                let _ = self
+                    .sock
+                    .db_sql(
+                        &self.db_name,
+                        None,
+                        &format!("DELETE FROM conclave_merge_events WHERE merge_id = '{mid}'"),
+                    )
+                    .await;
+            }
+            let _ = self
+                .sock
+                .db_sql(
+                    &self.db_name,
+                    None,
+                    &format!("DELETE FROM conclave_merges WHERE repo = '{esc}'"),
+                )
+                .await;
+            let _ = self
+                .sock
+                .db_sql(
+                    &self.db_name,
+                    None,
+                    &format!("DELETE FROM conclave_checks WHERE repo = '{esc}'"),
+                )
+                .await;
+            let _ = self
+                .sock
+                .db_sql(
+                    &self.db_name,
+                    None,
+                    &format!("DELETE FROM conclave_branches WHERE repo = '{esc}'"),
+                )
+                .await;
+            let res = self
+                .sock
+                .db_sql(
+                    &self.db_name,
+                    None,
+                    &format!("DELETE FROM conclave_repos WHERE name = '{esc}'"),
+                )
+                .await?;
+            Ok(res.rows_affected > 0)
+        })
+    }
+
     fn put_commit(&self, commit: Commit) -> BoxFuture<'_, Result<()>> {
         Box::pin(async move {
             let b64 = Self::b64_json(&commit)?;
@@ -356,14 +534,18 @@ impl ConclaveStore for AlakirStore {
         })
     }
 
-    fn list_branches(&self) -> BoxFuture<'_, Result<Vec<BranchState>>> {
+    fn list_branches(&self, repo: &str) -> BoxFuture<'_, Result<Vec<BranchState>>> {
+        let repo = repo.to_string();
         Box::pin(async move {
+            let esc = Self::sql_escape(&repo);
             let res = self
                 .sock
                 .db_sql(
                     &self.db_name,
                     None,
-                    "SELECT payload_b64 FROM conclave_branches ORDER BY name",
+                    &format!(
+                        "SELECT payload_b64 FROM conclave_branches WHERE repo = '{esc}' ORDER BY name"
+                    ),
                 )
                 .await?;
             let mut out = Vec::with_capacity(res.rows.len());
@@ -374,16 +556,16 @@ impl ConclaveStore for AlakirStore {
         })
     }
 
-    fn get_branch(&self, name: &str) -> BoxFuture<'_, Result<Option<BranchState>>> {
-        let name = name.to_string();
+    fn get_branch(&self, repo: &str, name: &str) -> BoxFuture<'_, Result<Option<BranchState>>> {
+        let pk = Self::branch_pk(repo, name);
         Box::pin(async move {
-            let esc = Self::sql_escape(&name);
+            let esc = Self::sql_escape(&pk);
             let res = self
                 .sock
                 .db_sql(
                     &self.db_name,
                     None,
-                    &format!("SELECT payload_b64 FROM conclave_branches WHERE name = '{esc}'"),
+                    &format!("SELECT payload_b64 FROM conclave_branches WHERE id = '{esc}'"),
                 )
                 .await?;
             let Some(row) = res.rows.first() else {
@@ -396,36 +578,40 @@ impl ConclaveStore for AlakirStore {
     fn put_branch(&self, branch: BranchState) -> BoxFuture<'_, Result<()>> {
         Box::pin(async move {
             let b64 = Self::b64_json(&branch)?;
-            let esc = Self::sql_escape(&branch.name);
+            let pk = Self::sql_escape(&Self::branch_pk(&branch.repo, &branch.name));
+            let repo = Self::sql_escape(&branch.repo);
+            let name = Self::sql_escape(&branch.name);
             let _ = self
                 .sock
                 .db_sql(
                     &self.db_name,
                     None,
-                    &format!("DELETE FROM conclave_branches WHERE name = '{esc}'"),
+                    &format!("DELETE FROM conclave_branches WHERE id = '{pk}'"),
                 )
                 .await;
             self.sock
                 .db_sql(
                     &self.db_name,
                     None,
-                    &format!("INSERT INTO conclave_branches (name, payload_b64) VALUES ('{esc}', '{b64}')"),
+                    &format!(
+                        "INSERT INTO conclave_branches (id, repo, name, payload_b64) VALUES ('{pk}', '{repo}', '{name}', '{b64}')"
+                    ),
                 )
                 .await?;
             Ok(())
         })
     }
 
-    fn delete_branch(&self, name: &str) -> BoxFuture<'_, Result<bool>> {
-        let name = name.to_string();
+    fn delete_branch(&self, repo: &str, name: &str) -> BoxFuture<'_, Result<bool>> {
+        let pk = Self::branch_pk(repo, name);
         Box::pin(async move {
-            let esc = Self::sql_escape(&name);
+            let esc = Self::sql_escape(&pk);
             let res = self
                 .sock
                 .db_sql(
                     &self.db_name,
                     None,
-                    &format!("DELETE FROM conclave_branches WHERE name = '{esc}'"),
+                    &format!("DELETE FROM conclave_branches WHERE id = '{esc}'"),
                 )
                 .await?;
             Ok(res.rows_affected > 0)
@@ -435,13 +621,14 @@ impl ConclaveStore for AlakirStore {
     fn put_merge_start(&self, start: MergeStart) -> BoxFuture<'_, Result<()>> {
         Box::pin(async move {
             let b64 = Self::b64_json(&start)?;
-            let esc = Self::sql_escape(&start.id);
+            let id = Self::sql_escape(&start.id);
+            let repo = Self::sql_escape(&start.repo);
             let _ = self
                 .sock
                 .db_sql(
                     &self.db_name,
                     None,
-                    &format!("DELETE FROM conclave_merges WHERE id = '{esc}'"),
+                    &format!("DELETE FROM conclave_merges WHERE id = '{id}'"),
                 )
                 .await;
             self.sock
@@ -449,7 +636,7 @@ impl ConclaveStore for AlakirStore {
                     &self.db_name,
                     None,
                     &format!(
-                        "INSERT INTO conclave_merges (id, payload_b64) VALUES ('{esc}', '{b64}')"
+                        "INSERT INTO conclave_merges (id, repo, payload_b64) VALUES ('{id}', '{repo}', '{b64}')"
                     ),
                 )
                 .await?;
@@ -476,16 +663,17 @@ impl ConclaveStore for AlakirStore {
         })
     }
 
-    fn list_merge_starts(&self) -> BoxFuture<'_, Result<Vec<MergeStart>>> {
+    fn list_merge_starts(&self, repo: Option<&str>) -> BoxFuture<'_, Result<Vec<MergeStart>>> {
+        let repo = repo.map(str::to_string);
         Box::pin(async move {
-            let res = self
-                .sock
-                .db_sql(
-                    &self.db_name,
-                    None,
-                    "SELECT payload_b64 FROM conclave_merges ORDER BY id",
-                )
-                .await?;
+            let sql = match repo {
+                Some(r) => format!(
+                    "SELECT payload_b64 FROM conclave_merges WHERE repo = '{}' ORDER BY id",
+                    Self::sql_escape(&r)
+                ),
+                None => "SELECT payload_b64 FROM conclave_merges ORDER BY id".into(),
+            };
+            let res = self.sock.db_sql(&self.db_name, None, &sql).await?;
             let mut out = Vec::with_capacity(res.rows.len());
             for row in &res.rows {
                 out.push(Self::from_b64_json(&row[0])?);
@@ -542,14 +730,15 @@ impl ConclaveStore for AlakirStore {
             let seq = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_nanos() as i64);
-            let esc = Self::sql_escape(&check.branch);
+            let repo = Self::sql_escape(&check.repo);
+            let branch = Self::sql_escape(&check.branch);
             let b64 = Self::b64_json(&check)?;
             self.sock
                 .db_sql(
                     &self.db_name,
                     None,
                     &format!(
-                        "INSERT INTO conclave_checks (seq, branch, payload_b64) VALUES ({seq}, '{esc}', '{b64}')"
+                        "INSERT INTO conclave_checks (seq, repo, branch, payload_b64) VALUES ({seq}, '{repo}', '{branch}', '{b64}')"
                     ),
                 )
                 .await?;
@@ -557,15 +746,23 @@ impl ConclaveStore for AlakirStore {
         })
     }
 
-    fn list_checks(&self, branch: Option<&str>) -> BoxFuture<'_, Result<Vec<CheckResult>>> {
+    fn list_checks(
+        &self,
+        repo: &str,
+        branch: Option<&str>,
+    ) -> BoxFuture<'_, Result<Vec<CheckResult>>> {
+        let repo = repo.to_string();
         let branch = branch.map(str::to_string);
         Box::pin(async move {
+            let esc_repo = Self::sql_escape(&repo);
             let sql = match branch {
                 Some(b) => format!(
-                    "SELECT payload_b64 FROM conclave_checks WHERE branch = '{}' ORDER BY seq",
+                    "SELECT payload_b64 FROM conclave_checks WHERE repo = '{esc_repo}' AND branch = '{}' ORDER BY seq",
                     Self::sql_escape(&b)
                 ),
-                None => "SELECT payload_b64 FROM conclave_checks ORDER BY seq".into(),
+                None => format!(
+                    "SELECT payload_b64 FROM conclave_checks WHERE repo = '{esc_repo}' ORDER BY seq"
+                ),
             };
             let res = self.sock.db_sql(&self.db_name, None, &sql).await?;
             let mut out = Vec::with_capacity(res.rows.len());

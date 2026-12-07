@@ -181,9 +181,48 @@ impl Commit {
     }
 }
 
+/// Default repository slug used when a caller does not specify one explicitly.
+pub const DEFAULT_REPO: &str = "default";
+
+pub fn default_repo_name() -> String {
+    DEFAULT_REPO.to_string()
+}
+
+fn default_branch_name() -> String {
+    "main".to_string()
+}
+
+/// Validates repository and branch slugs (safe for URLs, SQL composite keys, and Mini-Neon names).
+pub fn is_valid_slug(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 64
+        && !s.starts_with('.')
+        && !s.starts_with('-')
+        && !s.contains("..")
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
+/// A Conclave repository hosting independent branches, merges, and sandbox checks while sharing
+/// globally content-addressed immutable objects (symbols, commits, ALSB layers) in S3 CAS.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Repo {
+    pub name: String,
+    #[serde(default = "default_branch_name")]
+    pub default_branch: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    /// Optional linked GitHub repository slug (`owner/repo`).
+    #[serde(default)]
+    pub github_remote: Option<String>,
+    pub created_at_ms: u64,
+}
+
 /// Mutable branch pointer: head commit, working tree, cached sandbox env CAS layer, and optional DB branch.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BranchState {
+    #[serde(default = "default_repo_name")]
+    pub repo: String,
     pub name: String,
     #[serde(default)]
     pub head: Option<ContentHash>,
@@ -232,6 +271,8 @@ fn default_preview_port() -> u16 {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CheckResult {
+    #[serde(default = "default_repo_name")]
+    pub repo: String,
     pub tree: ContentHash,
     pub branch: String,
     pub ok: bool,

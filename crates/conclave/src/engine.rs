@@ -1,4 +1,4 @@
-//! Conclave VCS + Sandbox orchestration engine.
+//! Conclave multi-repo VCS + Sandbox orchestration engine.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -11,7 +11,8 @@ use conclave_core::merge::{
     find_lca, fold_merge,
 };
 use conclave_core::model::{
-    BranchState, CheckResult, Commit, ContentHash, EnvConfig, SymbolKey, SymbolVersion, Tree,
+    BranchState, CheckResult, Commit, ContentHash, EnvConfig, Repo, SymbolKey, SymbolVersion, Tree,
+    is_valid_slug,
 };
 use conclave_core::query::{SymbolQuery, partition_affected_tests};
 use conclave_core::ts::{
@@ -32,6 +33,7 @@ fn now_ms() -> u64 {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ImportSummary {
+    pub repo: String,
     pub branch: String,
     pub modules_parsed: usize,
     pub symbols_written: usize,
@@ -47,6 +49,7 @@ pub struct SymbolEntry {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EnvBuildSummary {
+    pub repo: String,
     pub branch: String,
     pub layer_digest: String,
     pub exit_code: i32,
@@ -66,50 +69,128 @@ impl ConclaveEngine {
         store: Arc<dyn ConclaveStore>,
         sock: Option<AlakirSockClient>,
     ) -> Result<Self> {
-        let eng = Self { store, sock };
-        // Ensure default `main` branch exists on fresh boot.
-        if eng.store.get_branch("main").await?.is_none() {
-            eng.store
-                .put_branch(BranchState {
-                    name: "main".into(),
-                    head: None,
-                    working_tree: Tree::default(),
-                    env_layer: None,
-                    db_branch: Some("main".into()),
-                    preview_sandbox_id: None,
-                })
-                .await?;
-        }
-        Ok(eng)
+        Ok(Self { store, sock })
     }
 
-    pub async fn branch_list(&self) -> Result<Vec<BranchState>> {
-        self.store.list_branches().await
+    // ── Repositories ─────────────────────────────────────────────────────────
+
+    pub async fn repo_list(&self) -> Result<Vec<Repo>> {
+        self.store.list_repos().await
     }
 
-    pub async fn branch_get(&self, name: &str) -> Result<BranchState> {
+    pub async fn repo_get(&self, repo: &str) -> Result<Repo> {
         self.store
-            .get_branch(name)
+            .get_repo(repo)
             .await?
-            .ok_or_else(|| anyhow!("branch '{name}' not found"))
+            .ok_or_else(|| anyhow!("repo '{repo}' not found"))
     }
 
-    pub async fn branch_create(&self, name: &str, from: &str) -> Result<BranchState> {
-        if name.trim().is_empty() || name.contains('/') {
+    pub async fn repo_create(
+        &self,
+        name: &str,
+        description: Option<String>,
+        github_remote: Option<String>,
+    ) -> Result<Repo> {
+        if !is_valid_slug(name) {
+            bail!("invalid repo slug '{name}'");
+        }
+        if self.store.get_repo(name).await?.is_some() {
+            bail!("repo '{name}' already exists");
+        }
+        let repo = Repo {
+            name: name.to_string(),
+            default_branch: "main".into(),
+            description,
+            github_remote,
+            created_at_ms: now_ms(),
+        };
+        self.store.put_repo(repo.clone()).await?;
+        self.store
+            .put_branch(BranchState {
+                repo: repo.name.clone(),
+                name: repo.default_branch.clone(),
+                head: None,
+                working_tree: Tree::default(),
+                env_layer: None,
+                db_branch: Some("main".into()),
+                preview_sandbox_id: None,
+            })
+            .await?;
+        Ok(repo)
+    }
+
+    /// Return an existing repo (attaching `github_remote` if unset) or create it with `main`.
+    pub async fn repo_ensure(
+        &self,
+        name: &str,
+        description: Option<String>,
+        github_remote: Option<String>,
+    ) -> Result<Repo> {
+        if let Some(mut existing) = self.store.get_repo(name).await? {
+            if existing.github_remote.is_none() && github_remote.is_some() {
+                existing.github_remote = github_remote;
+                self.store.put_repo(existing.clone()).await?;
+            }
+            return Ok(existing);
+        }
+        self.repo_create(name, description, github_remote).await
+    }
+
+    pub async fn repo_delete(&self, name: &str) -> Result<()> {
+        let _ = self.repo_get(name).await?;
+        let branches = self.store.list_branches(name).await?;
+        if let Some(sock) = &self.sock {
+            for br in &branches {
+                if let Some(sb_id) = &br.preview_sandbox_id {
+                    let _ = sock.sandbox_stop(sb_id).await;
+                }
+                if let Some(env_cfg) = self.load_env_config(&br.working_tree).await
+                    && let (Some(db), Some(db_br)) =
+                        (env_cfg.db.as_deref(), br.db_branch.as_deref())
+                    && db_br != "main"
+                {
+                    let _ = sock.db_delete_branch(db, db_br).await;
+                }
+            }
+        }
+        self.store.delete_repo(name).await?;
+        Ok(())
+    }
+
+    // ── Branches ─────────────────────────────────────────────────────────────
+
+    pub async fn branch_list(&self, repo: &str) -> Result<Vec<BranchState>> {
+        let _ = self.repo_get(repo).await?;
+        self.store.list_branches(repo).await
+    }
+
+    pub async fn branch_get(&self, repo: &str, name: &str) -> Result<BranchState> {
+        self.store
+            .get_branch(repo, name)
+            .await?
+            .ok_or_else(|| anyhow!("branch '{repo}/{name}' not found"))
+    }
+
+    pub async fn branch_create(&self, repo: &str, name: &str, from: &str) -> Result<BranchState> {
+        if !is_valid_slug(name) {
             bail!("invalid branch name '{name}'");
         }
-        if self.store.get_branch(name).await?.is_some() {
-            bail!("branch '{name}' already exists");
+        let _ = self.repo_get(repo).await?;
+        if self.store.get_branch(repo, name).await?.is_some() {
+            bail!("branch '{repo}/{name}' already exists");
         }
-        let parent = self.branch_get(from).await?;
+        let parent = self.branch_get(repo, from).await?;
         let env_cfg = self.load_env_config(&parent.working_tree).await;
         let mut db_branch = None;
         if let (Some(sock), Some(db)) = (&self.sock, env_cfg.as_ref().and_then(|e| e.db.as_ref())) {
             let parent_db_br = parent.db_branch.as_deref().unwrap_or("main");
-            sock.db_create_branch(db, name, parent_db_br).await?;
-            db_branch = Some(name.to_string());
+            let child_db_br = format!("{repo}--{name}");
+            sock.db_create_branch(db, &child_db_br, parent_db_br)
+                .await?;
+            db_branch = Some(child_db_br);
         }
         let br = BranchState {
+            repo: repo.to_string(),
             name: name.to_string(),
             head: parent.head.clone(),
             working_tree: parent.working_tree.clone(),
@@ -121,11 +202,15 @@ impl ConclaveEngine {
         Ok(br)
     }
 
-    pub async fn branch_delete(&self, name: &str) -> Result<()> {
-        if name == "main" {
-            bail!("cannot delete 'main' branch");
+    pub async fn branch_delete(&self, repo: &str, name: &str) -> Result<()> {
+        let repo_meta = self.repo_get(repo).await?;
+        if name == repo_meta.default_branch {
+            bail!(
+                "cannot delete default branch '{}' of repo '{repo}'",
+                repo_meta.default_branch
+            );
         }
-        let br = self.branch_get(name).await?;
+        let br = self.branch_get(repo, name).await?;
         if let Some(sock) = &self.sock {
             if let Some(sb_id) = &br.preview_sandbox_id {
                 let _ = sock.sandbox_stop(sb_id).await;
@@ -137,9 +222,11 @@ impl ConclaveEngine {
                 let _ = sock.db_delete_branch(db, db_br).await;
             }
         }
-        self.store.delete_branch(name).await?;
+        self.store.delete_branch(repo, name).await?;
         Ok(())
     }
+
+    // ── Symbols & Files ──────────────────────────────────────────────────────
 
     /// Resolve every symbol in a `Tree` into an in-memory map.
     pub async fn resolve_tree_symbols(
@@ -155,15 +242,16 @@ impl ConclaveEngine {
         Ok(out)
     }
 
-    /// Import a map of `{ relative_path -> utf8_content }` into `branch`'s working tree.
+    /// Import a map of `{ relative_path -> utf8_content }` into `repo/branch`'s working tree.
     /// TS/JS modules are parsed at symbol granularity with rename-preserving key matching;
     /// all other files (e.g. `package.json`, `.conclave/env.json`) are stored content-addressed in CAS.
     pub async fn import_files(
         &self,
+        repo: &str,
         branch_name: &str,
         files: BTreeMap<String, String>,
     ) -> Result<ImportSummary> {
-        let mut br = self.branch_get(branch_name).await?;
+        let mut br = self.branch_get(repo, branch_name).await?;
         let existing_syms = self.resolve_tree_symbols(&br.working_tree).await?;
         let existing_by_hash: BTreeMap<ContentHash, SymbolVersion> = br
             .working_tree
@@ -189,7 +277,6 @@ impl ConclaveEngine {
                 let matched = match_imported_symbols(&clean, parsed, &br.working_tree, |h| {
                     existing_by_hash.get(h).cloned()
                 });
-                // Remove obsolete keys that belonged to `clean` and weren't matched.
                 let new_keys: BTreeSet<SymbolKey> =
                     matched.iter().map(|(k, _)| k.clone()).collect();
                 br.working_tree.symbols.retain(|k, _| {
@@ -212,6 +299,7 @@ impl ConclaveEngine {
 
         self.store.put_branch(br).await?;
         Ok(ImportSummary {
+            repo: repo.to_string(),
             branch: branch_name.to_string(),
             modules_parsed,
             symbols_written,
@@ -219,13 +307,18 @@ impl ConclaveEngine {
         })
     }
 
-    pub async fn symbol_get(&self, branch_name: &str, key: &SymbolKey) -> Result<SymbolEntry> {
-        let br = self.branch_get(branch_name).await?;
+    pub async fn symbol_get(
+        &self,
+        repo: &str,
+        branch_name: &str,
+        key: &SymbolKey,
+    ) -> Result<SymbolEntry> {
+        let br = self.branch_get(repo, branch_name).await?;
         let hash = br
             .working_tree
             .symbols
             .get(key)
-            .ok_or_else(|| anyhow!("symbol '{key}' not found on branch '{branch_name}'"))?
+            .ok_or_else(|| anyhow!("symbol '{key}' not found on '{repo}/{branch_name}'"))?
             .clone();
         let version = self
             .store
@@ -242,13 +335,14 @@ impl ConclaveEngine {
     /// Create or update a single symbol by parsing its TypeScript/JavaScript source snippet.
     pub async fn symbol_put(
         &self,
+        repo: &str,
         branch_name: &str,
         key: Option<SymbolKey>,
         module: &str,
         order: Option<u32>,
         text: &str,
     ) -> Result<SymbolEntry> {
-        let mut br = self.branch_get(branch_name).await?;
+        let mut br = self.branch_get(repo, branch_name).await?;
         let mut parsed = parse_ts_module(module, text).map_err(|e| anyhow!(e))?;
         if parsed.len() != 1 {
             bail!(
@@ -286,8 +380,13 @@ impl ConclaveEngine {
         })
     }
 
-    pub async fn symbol_delete(&self, branch_name: &str, key: &SymbolKey) -> Result<bool> {
-        let mut br = self.branch_get(branch_name).await?;
+    pub async fn symbol_delete(
+        &self,
+        repo: &str,
+        branch_name: &str,
+        key: &SymbolKey,
+    ) -> Result<bool> {
+        let mut br = self.branch_get(repo, branch_name).await?;
         let existed = br.working_tree.symbols.remove(key).is_some();
         if existed {
             self.store.put_branch(br).await?;
@@ -297,10 +396,11 @@ impl ConclaveEngine {
 
     pub async fn symbol_query(
         &self,
+        repo: &str,
         branch_name: &str,
         raw_query: &str,
     ) -> Result<Vec<SymbolEntry>> {
-        let br = self.branch_get(branch_name).await?;
+        let br = self.branch_get(repo, branch_name).await?;
         let syms = self.resolve_tree_symbols(&br.working_tree).await?;
         let q = SymbolQuery::parse(raw_query);
         let mut out = Vec::new();
@@ -323,8 +423,13 @@ impl ConclaveEngine {
         Ok(out)
     }
 
-    pub async fn assemble_branch_module(&self, branch_name: &str, module: &str) -> Result<String> {
-        let br = self.branch_get(branch_name).await?;
+    pub async fn assemble_branch_module(
+        &self,
+        repo: &str,
+        branch_name: &str,
+        module: &str,
+    ) -> Result<String> {
+        let br = self.branch_get(repo, branch_name).await?;
         let syms = self.resolve_tree_symbols(&br.working_tree).await?;
         let mod_syms: Vec<&SymbolVersion> = syms.values().filter(|v| v.module == module).collect();
         Ok(assemble_module(&mod_syms))
@@ -349,8 +454,16 @@ impl ConclaveEngine {
         Ok(out)
     }
 
-    pub async fn commit(&self, branch_name: &str, message: &str, author: &str) -> Result<Commit> {
-        let mut br = self.branch_get(branch_name).await?;
+    // ── Commits & History ────────────────────────────────────────────────────
+
+    pub async fn commit(
+        &self,
+        repo: &str,
+        branch_name: &str,
+        message: &str,
+        author: &str,
+    ) -> Result<Commit> {
+        let mut br = self.branch_get(repo, branch_name).await?;
         let tree_bytes = serde_json::to_vec(&br.working_tree)?;
         let tree_hash = self.store.put_blob(tree_bytes).await?;
         let parents = br.head.clone().into_iter().collect();
@@ -361,8 +474,8 @@ impl ConclaveEngine {
         Ok(commit)
     }
 
-    pub async fn log(&self, branch_name: &str, limit: usize) -> Result<Vec<Commit>> {
-        let br = self.branch_get(branch_name).await?;
+    pub async fn log(&self, repo: &str, branch_name: &str, limit: usize) -> Result<Vec<Commit>> {
+        let br = self.branch_get(repo, branch_name).await?;
         let mut out = Vec::new();
         let mut cur = br.head;
         while let Some(cid) = cur {
@@ -411,17 +524,24 @@ impl ConclaveEngine {
         Ok(map)
     }
 
-    pub async fn merge_preview(&self, source: &str, target: &str) -> Result<MergeStart> {
+    // ── Event-Sourced 3-Way Symbol Merges ────────────────────────────────────
+
+    pub async fn merge_preview(
+        &self,
+        repo: &str,
+        source: &str,
+        target: &str,
+    ) -> Result<MergeStart> {
         let (start, _) = self
-            .compute_merge_internal("preview".into(), source, target)
+            .compute_merge_internal("preview".into(), repo, source, target)
             .await?;
         Ok(start)
     }
 
-    pub async fn merge_start(&self, source: &str, target: &str) -> Result<MergeState> {
+    pub async fn merge_start(&self, repo: &str, source: &str, target: &str) -> Result<MergeState> {
         let merge_id = format!("m-{}", SymbolKey::new().0);
         let (start, extra) = self
-            .compute_merge_internal(merge_id, source, target)
+            .compute_merge_internal(merge_id, repo, source, target)
             .await?;
         for v in &extra {
             self.store.put_symbol_version(v).await?;
@@ -433,11 +553,12 @@ impl ConclaveEngine {
     async fn compute_merge_internal(
         &self,
         merge_id: String,
+        repo: &str,
         source: &str,
         target: &str,
     ) -> Result<(MergeStart, Vec<SymbolVersion>)> {
-        let src_br = self.branch_get(source).await?;
-        let tgt_br = self.branch_get(target).await?;
+        let src_br = self.branch_get(repo, source).await?;
+        let tgt_br = self.branch_get(repo, target).await?;
         let mut seeds = Vec::new();
         if let Some(h) = &tgt_br.head {
             seeds.push(h.clone());
@@ -451,7 +572,6 @@ impl ConclaveEngine {
         });
         let base_tree = self.load_commit_tree(base_commit.as_ref()).await?;
 
-        // Preload all referenced symbol versions across base, ours (target), theirs (source).
         let mut all_hashes = BTreeSet::new();
         all_hashes.extend(base_tree.symbols.values().cloned());
         all_hashes.extend(tgt_br.working_tree.symbols.values().cloned());
@@ -465,6 +585,7 @@ impl ConclaveEngine {
 
         let (start, extra) = compute_merge_start(
             merge_id,
+            repo.to_string(),
             source.to_string(),
             target.to_string(),
             base_commit,
@@ -489,8 +610,11 @@ impl ConclaveEngine {
         Ok(fold_merge(start, &events))
     }
 
-    pub async fn merge_list(&self) -> Result<Vec<MergeState>> {
-        let starts = self.store.list_merge_starts().await?;
+    pub async fn merge_list(&self, repo: Option<&str>) -> Result<Vec<MergeState>> {
+        if let Some(r) = repo {
+            let _ = self.repo_get(r).await?;
+        }
+        let starts = self.store.list_merge_starts(repo).await?;
         let mut out = Vec::with_capacity(starts.len());
         for s in starts {
             let evs = self.store.get_merge_events(&s.id).await?;
@@ -567,7 +691,9 @@ impl ConclaveEngine {
         let commit = Commit::create(tree_hash, parents, msg, author, now_ms());
         self.store.put_commit(commit.clone()).await?;
 
-        let mut tgt = self.branch_get(&state.start.target_branch).await?;
+        let mut tgt = self
+            .branch_get(&state.start.repo, &state.start.target_branch)
+            .await?;
         tgt.head = Some(commit.id.clone());
         tgt.working_tree = final_tree;
         self.store.put_branch(tgt).await?;
@@ -584,6 +710,8 @@ impl ConclaveEngine {
         Ok(commit)
     }
 
+    // ── Alakir Ephemeral Sandboxes (ALSB Layers, Checks, Previews) ──────────
+
     async fn load_env_config(&self, tree: &Tree) -> Option<EnvConfig> {
         let h = tree.files.get(".conclave/env.json")?;
         let raw = self.store.get_blob(h).await.ok()??;
@@ -591,16 +719,16 @@ impl ConclaveEngine {
     }
 
     /// Build & capture an immutable `ALSB\x01` dependency layer (e.g. `node_modules`) into Alakir
-    /// S3 CAS via `/v1/sandbox/exec` (`capture_layer: true`), attaching the digest to `branch`.
-    pub async fn env_build(&self, branch_name: &str) -> Result<EnvBuildSummary> {
+    /// S3 CAS via `/v1/sandbox/exec` (`capture_layer: true`), attaching the digest to `repo/branch`.
+    pub async fn env_build(&self, repo: &str, branch_name: &str) -> Result<EnvBuildSummary> {
         let sock = self.sock.as_ref().ok_or_else(|| {
             anyhow!("ALAKIR_SOCK not configured; sandbox env_build requires Alakir runtime")
         })?;
-        let mut br = self.branch_get(branch_name).await?;
+        let mut br = self.branch_get(repo, branch_name).await?;
         let cfg = self
             .load_env_config(&br.working_tree)
             .await
-            .ok_or_else(|| anyhow!("missing .conclave/env.json on branch '{branch_name}'"))?;
+            .ok_or_else(|| anyhow!("missing .conclave/env.json on '{repo}/{branch_name}'"))?;
         if cfg.setup.is_empty() {
             bail!(".conclave/env.json has empty 'setup' command");
         }
@@ -632,6 +760,7 @@ impl ConclaveEngine {
         br.env_layer = Some(layer_digest.clone());
         self.store.put_branch(br).await?;
         Ok(EnvBuildSummary {
+            repo: repo.to_string(),
             branch: branch_name.to_string(),
             layer_digest,
             exit_code: resp.exit_code,
@@ -641,17 +770,18 @@ impl ConclaveEngine {
         })
     }
 
-    /// Run incremental typecheck/tests for `branch` inside an Alakir Ephemeral Sandbox mounting
+    /// Run incremental typecheck/tests for `repo/branch` inside an Alakir Ephemeral Sandbox mounting
     /// the branch's cached `ALSB\x01` env layer and passing `$CONCLAVE_TEST_FILES` for affected tests.
     pub async fn check_run(
         &self,
+        repo: &str,
         branch_name: &str,
         cmd_override: Option<Vec<String>>,
     ) -> Result<CheckResult> {
         let sock = self.sock.as_ref().ok_or_else(|| {
             anyhow!("ALAKIR_SOCK not configured; sandbox check_run requires Alakir runtime")
         })?;
-        let br = self.branch_get(branch_name).await?;
+        let br = self.branch_get(repo, branch_name).await?;
         let cfg = self
             .load_env_config(&br.working_tree)
             .await
@@ -663,7 +793,6 @@ impl ConclaveEngine {
                 anyhow!("no check/test command provided or configured in .conclave/env.json")
             })?;
 
-        // Compute symbols changed since last commit (or all symbols if first check) to drive incremental tests.
         let head_tree = self.load_commit_tree(br.head.as_ref()).await?;
         let syms = self.resolve_tree_symbols(&br.working_tree).await?;
         let mut changed_keys: Vec<SymbolKey> = br
@@ -680,6 +809,7 @@ impl ConclaveEngine {
 
         let files = self.assemble_all_files(&br.working_tree).await?;
         let mut env = BTreeMap::new();
+        env.insert("CONCLAVE_REPO".into(), repo.to_string());
         env.insert("CONCLAVE_BRANCH".into(), branch_name.to_string());
         env.insert("CONCLAVE_TEST_FILES".into(), affected_tests.join(" "));
         let layers = br.env_layer.clone().into_iter().collect();
@@ -713,6 +843,7 @@ impl ConclaveEngine {
         .into_owned();
 
         let result = CheckResult {
+            repo: repo.to_string(),
             tree: br.working_tree.hash(),
             branch: branch_name.to_string(),
             ok: !resp.timed_out && resp.exit_code == 0,
@@ -729,20 +860,20 @@ impl ConclaveEngine {
         Ok(result)
     }
 
-    /// Lazily start a live HTTP preview sandbox for `branch` via `/v1/sandbox/start`, attaching
-    /// its `ALSB\x01` env layer and its isolated Mini-Neon CoW DB branch!
-    pub async fn preview_ensure(&self, branch_name: &str) -> Result<String> {
+    /// Lazily start a live HTTP preview sandbox for `repo/branch` via `/v1/sandbox/start`, attaching
+    /// its `ALSB\x01` env layer and its isolated Mini-Neon CoW DB branch.
+    pub async fn preview_ensure(&self, repo: &str, branch_name: &str) -> Result<String> {
         let sock = self.sock.as_ref().ok_or_else(|| {
             anyhow!("ALAKIR_SOCK not configured; previews require Alakir runtime")
         })?;
-        let mut br = self.branch_get(branch_name).await?;
+        let mut br = self.branch_get(repo, branch_name).await?;
         if let Some(existing) = &br.preview_sandbox_id {
             return Ok(existing.clone());
         }
         let cfg = self
             .load_env_config(&br.working_tree)
             .await
-            .ok_or_else(|| anyhow!("missing .conclave/env.json on branch '{branch_name}'"))?;
+            .ok_or_else(|| anyhow!("missing .conclave/env.json on '{repo}/{branch_name}'"))?;
         if cfg.start.is_empty() {
             bail!(".conclave/env.json has empty 'start' command");
         }
@@ -770,6 +901,7 @@ impl ConclaveEngine {
 
     pub async fn preview_proxy(
         &self,
+        repo: &str,
         branch_name: &str,
         method: &str,
         sub_path: &str,
@@ -780,16 +912,15 @@ impl ConclaveEngine {
             .sock
             .as_ref()
             .ok_or_else(|| anyhow!("ALAKIR_SOCK not configured"))?;
-        let id = self.preview_ensure(branch_name).await?;
+        let id = self.preview_ensure(repo, branch_name).await?;
         let resp = sock
             .sandbox_proxy_http(&id, method, sub_path, headers, body)
             .await?;
         if resp.status == 404 || resp.status == 502 {
-            // Sandbox was idle-reaped or exited; clear cached ID and restart once transparently.
-            let mut br = self.branch_get(branch_name).await?;
+            let mut br = self.branch_get(repo, branch_name).await?;
             br.preview_sandbox_id = None;
             self.store.put_branch(br).await?;
-            let new_id = self.preview_ensure(branch_name).await?;
+            let new_id = self.preview_ensure(repo, branch_name).await?;
             return sock
                 .sandbox_proxy_http(&new_id, method, sub_path, headers, body)
                 .await;

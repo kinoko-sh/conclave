@@ -38,9 +38,12 @@ enum Commands {
         #[arg(long)]
         memory: bool,
     },
-    /// Push a local directory of files onto a Conclave branch and commit.
+    /// Push a local directory of files onto a Conclave repo branch and commit.
     Push {
         dir: PathBuf,
+        /// Target repository slug (defaults to directory name; auto-created if absent).
+        #[arg(long)]
+        repo: Option<String>,
         #[arg(long, default_value = "main")]
         branch: String,
         #[arg(long, default_value = "push from local directory")]
@@ -48,8 +51,9 @@ enum Commands {
         #[arg(long, env = "CONCLAVE_ADDR", default_value = "127.0.0.1:8080")]
         addr: String,
     },
-    /// Checkout assembled files of a branch (or `merge:<id>`) to a local directory with `.conclave.json`.
+    /// Checkout assembled files of a repo branch (or `merge:<id>`) to a local directory with `.conclave.json`.
     Checkout {
+        repo: String,
         target: String,
         dest: PathBuf,
         #[arg(long, env = "CONCLAVE_ADDR", default_value = "127.0.0.1:8080")]
@@ -107,31 +111,51 @@ async fn main() -> Result<()> {
         }
         Commands::Push {
             dir,
+            repo,
             branch,
             message,
             addr,
         } => {
+            let repo_slug = repo.unwrap_or_else(|| {
+                fs::canonicalize(&dir)
+                    .ok()
+                    .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+                    .unwrap_or_else(|| "default".into())
+            });
+            let _ = post_tool(
+                &addr,
+                "repo_create",
+                &serde_json::json!({ "name": repo_slug }),
+            )
+            .await;
             let mut files = BTreeMap::new();
             collect_push_files(&dir, &dir, &mut files)?;
             let imp = post_tool(
                 &addr,
                 "import_files",
-                &serde_json::json!({ "branch": branch, "files": files }),
+                &serde_json::json!({ "repo": repo_slug, "branch": branch, "files": files }),
             )
             .await?;
             let com = post_tool(
                 &addr,
                 "commit",
-                &serde_json::json!({ "branch": branch, "message": message, "author": "cli" }),
+                &serde_json::json!({ "repo": repo_slug, "branch": branch, "message": message, "author": "cli" }),
             )
             .await?;
             println!(
                 "{}",
-                serde_json::to_string_pretty(&serde_json::json!({ "import": imp, "commit": com }))?
+                serde_json::to_string_pretty(
+                    &serde_json::json!({ "repo": repo_slug, "import": imp, "commit": com })
+                )?
             );
             Ok(())
         }
-        Commands::Checkout { target, dest, addr } => {
+        Commands::Checkout {
+            repo,
+            target,
+            dest,
+            addr,
+        } => {
             let (branch, merge_id) = if let Some(mid) = target.strip_prefix("merge:") {
                 let m = post_tool(
                     &addr,
@@ -151,7 +175,7 @@ async fn main() -> Result<()> {
             let syms = post_tool(
                 &addr,
                 "symbol_query",
-                &serde_json::json!({ "branch": branch, "query": "" }),
+                &serde_json::json!({ "repo": repo, "branch": branch, "query": "" }),
             )
             .await?;
             let mut modules = std::collections::BTreeSet::new();
@@ -167,7 +191,7 @@ async fn main() -> Result<()> {
                 let res = post_tool(
                     &addr,
                     "assemble_module",
-                    &serde_json::json!({ "branch": branch, "module": m }),
+                    &serde_json::json!({ "repo": repo, "branch": branch, "module": m }),
                 )
                 .await?;
                 if let Some(src) = res.get("source").and_then(|v| v.as_str()) {
@@ -180,6 +204,7 @@ async fn main() -> Result<()> {
             }
             let meta = conclave::lsp::WorkspaceMeta {
                 addr: addr.clone(),
+                repo: repo.clone(),
                 branch: branch.clone(),
                 merge_id,
             };
@@ -188,9 +213,8 @@ async fn main() -> Result<()> {
                 serde_json::to_vec_pretty(&meta)?,
             )?;
             println!(
-                "checked out {} modules (branch={}) to {}",
+                "checked out {} modules ({repo}/{branch}) to {}",
                 modules.len(),
-                branch,
                 dest.display()
             );
             Ok(())

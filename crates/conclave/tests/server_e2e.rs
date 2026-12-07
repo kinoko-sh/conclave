@@ -65,7 +65,7 @@ async fn test_mcp_symbol_workflow_merge_conflict_and_ui() {
         let _ = axum::serve(listener, ui::router(engine)).await;
     });
 
-    // 1. MCP initialize & tools/list.
+    // 1. MCP initialize.
     let init_req = serde_json::to_vec(&json!({
         "jsonrpc": "2.0",
         "id": 1,
@@ -78,7 +78,6 @@ async fn test_mcp_symbol_workflow_merge_conflict_and_ui() {
     let init_resp: Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(init_resp["result"]["serverInfo"]["name"], "conclave");
 
-    // 2. Import TS files onto main and commit.
     let call_mcp = |id: u64, tool: &str, args: Value| {
         let tool = tool.to_string();
         let payload = serde_json::to_vec(&json!({
@@ -101,10 +100,24 @@ async fn test_mcp_symbol_workflow_merge_conflict_and_ui() {
         }
     };
 
-    let imp = call_mcp(
+    // 2. Create two repos to prove strict isolation across identical branch/module names.
+    let r1 = call_mcp(
         2,
+        "repo_create",
+        json!({ "name": "billing-api", "github_remote": "kinoko-sh/billing-api" }),
+    )
+    .await;
+    assert_eq!(r1["name"], "billing-api");
+    call_mcp(3, "repo_create", json!({ "name": "checkout-web" })).await;
+    let repos = call_mcp(4, "repo_list", json!({})).await;
+    assert_eq!(repos.as_array().unwrap().len(), 2);
+
+    // 3. Import TS files onto billing-api/main and commit.
+    let imp = call_mcp(
+        5,
         "import_files",
         json!({
+            "repo": "billing-api",
             "branch": "main",
             "files": {
                 "src/math.ts": "export function price(x: number): number { return x * 10; }\n",
@@ -114,27 +127,42 @@ async fn test_mcp_symbol_workflow_merge_conflict_and_ui() {
     )
     .await;
     assert_eq!(imp["modules_parsed"], 2);
-    call_mcp(3, "commit", json!({ "branch": "main", "message": "init" })).await;
-
-    // 3. Create branch `feat`, edit `price` on BOTH `main` and `feat` to produce a symbol conflict.
     call_mcp(
-        4,
+        6,
+        "commit",
+        json!({ "repo": "billing-api", "branch": "main", "message": "init" }),
+    )
+    .await;
+
+    // checkout-web/main must remain completely isolated (0 symbols).
+    let other_syms = call_mcp(
+        7,
+        "symbol_query",
+        json!({ "repo": "checkout-web", "branch": "main", "query": "" }),
+    )
+    .await;
+    assert!(other_syms.as_array().unwrap().is_empty());
+
+    // 4. Create branch `feat`, edit `price` on BOTH `main` and `feat` to produce a symbol conflict.
+    call_mcp(
+        8,
         "branch_create",
-        json!({ "name": "feat", "from": "main" }),
+        json!({ "repo": "billing-api", "name": "feat", "from": "main" }),
     )
     .await;
     let syms = call_mcp(
-        5,
+        9,
         "symbol_query",
-        json!({ "branch": "main", "query": "name:price" }),
+        json!({ "repo": "billing-api", "branch": "main", "query": "name:price" }),
     )
     .await;
     let price_key = syms[0]["key"].as_str().unwrap().to_string();
 
     call_mcp(
-        6,
+        10,
         "symbol_put",
         json!({
+            "repo": "billing-api",
             "branch": "main",
             "key": price_key,
             "module": "src/math.ts",
@@ -143,16 +171,17 @@ async fn test_mcp_symbol_workflow_merge_conflict_and_ui() {
     )
     .await;
     call_mcp(
-        7,
+        11,
         "commit",
-        json!({ "branch": "main", "message": "main rate 12" }),
+        json!({ "repo": "billing-api", "branch": "main", "message": "main rate 12" }),
     )
     .await;
 
     call_mcp(
-        8,
+        12,
         "symbol_put",
         json!({
+            "repo": "billing-api",
             "branch": "feat",
             "key": price_key,
             "module": "src/math.ts",
@@ -161,24 +190,30 @@ async fn test_mcp_symbol_workflow_merge_conflict_and_ui() {
     )
     .await;
     call_mcp(
-        9,
+        13,
         "commit",
-        json!({ "branch": "feat", "message": "feat rate 15" }),
+        json!({ "repo": "billing-api", "branch": "feat", "message": "feat rate 15" }),
     )
     .await;
 
-    // 4. Start merge -> conflict detected -> resolve TakeTheirs -> finish merge.
+    // 5. Start merge -> conflict detected -> resolve TakeTheirs -> finish merge (uses MergeStart.repo).
     let merge = call_mcp(
-        10,
+        14,
         "merge_start",
-        json!({ "source": "feat", "target": "main" }),
+        json!({ "repo": "billing-api", "source": "feat", "target": "main" }),
     )
     .await;
     let merge_id = merge["start"]["id"].as_str().unwrap().to_string();
+    assert_eq!(merge["start"]["repo"], "billing-api");
     assert_eq!(merge["start"]["conflicts"].as_array().unwrap().len(), 1);
 
+    let billing_merges = call_mcp(15, "merge_list", json!({ "repo": "billing-api" })).await;
+    assert_eq!(billing_merges.as_array().unwrap().len(), 1);
+    let checkout_merges = call_mcp(16, "merge_list", json!({ "repo": "checkout-web" })).await;
+    assert!(checkout_merges.as_array().unwrap().is_empty());
+
     call_mcp(
-        11,
+        17,
         "merge_resolve",
         json!({
             "merge_id": merge_id,
@@ -188,30 +223,46 @@ async fn test_mcp_symbol_workflow_merge_conflict_and_ui() {
         }),
     )
     .await;
-    let merged_commit = call_mcp(12, "merge_finish", json!({ "merge_id": merge_id })).await;
+    let merged_commit = call_mcp(18, "merge_finish", json!({ "merge_id": merge_id })).await;
     assert_eq!(merged_commit["parents"].as_array().unwrap().len(), 2);
 
     let assembled = call_mcp(
-        13,
+        19,
         "assemble_module",
-        json!({ "branch": "main", "module": "src/math.ts" }),
+        json!({ "repo": "billing-api", "branch": "main", "module": "src/math.ts" }),
     )
     .await;
     assert!(assembled["source"].as_str().unwrap().contains("x * 15"));
 
-    // 5. Verify server-rendered HTML UI routes.
+    // 6. Delete checkout-web and confirm billing-api is unaffected.
+    call_mcp(20, "repo_delete", json!({ "name": "checkout-web" })).await;
+    let repos_after = call_mcp(21, "repo_list", json!({})).await;
+    assert_eq!(repos_after.as_array().unwrap().len(), 1);
+    assert_eq!(repos_after[0]["name"], "billing-api");
+
+    // 7. Verify live multi-repo UI shell, logo asset, and JSON state endpoints.
     let (st_ui, ui_body) = http_call(addr, "GET", "/ui", None).await;
     assert_eq!(st_ui, 200);
-    assert!(String::from_utf8_lossy(&ui_body).contains("Conclave"));
-    let (st_br, br_body) = http_call(addr, "GET", "/ui/branch/main", None).await;
-    assert_eq!(st_br, 200);
-    assert!(String::from_utf8_lossy(&br_body).contains("price"));
+    assert!(String::from_utf8_lossy(&ui_body).contains("CONCLAVE"));
+    let (st_logo, logo_body) = http_call(addr, "GET", "/assets/conclave-logo.svg", None).await;
+    assert_eq!(st_logo, 200);
+    assert!(String::from_utf8_lossy(&logo_body).contains("#1B4FD8"));
+    let (st_state, state_body) = http_call(addr, "GET", "/api/v1/ui/state", None).await;
+    assert_eq!(st_state, 200);
+    let state_json: Value = serde_json::from_slice(&state_body).unwrap();
+    assert_eq!(state_json["repos"][0]["repo"]["name"], "billing-api");
+    let (st_repo, repo_body) = http_call(addr, "GET", "/api/v1/ui/repo/billing-api", None).await;
+    assert_eq!(st_repo, 200);
+    let repo_json: Value = serde_json::from_slice(&repo_body).unwrap();
+    assert_eq!(repo_json["branches"].as_array().unwrap().len(), 2);
+    assert_eq!(repo_json["merges"].as_array().unwrap().len(), 1);
 
     srv.abort();
 }
 
 /// Full integration test exercising `AlakirStore` + `AlakirSockClient` over a real Unix domain socket
-/// simulating Alakir's `/v1/cas`, `/v1/db/conclave/{sql,branches}`, and `/v1/sandbox/{exec,start,<id>/http}`.
+/// simulating Alakir's `/v1/cas`, `/v1/db/conclave/{sql,branches}`, and `/v1/sandbox/{exec,start,<id>/http}`
+/// across multiple repos sharing CAS deduplication and namespaced Mini-Neon CoW branches.
 #[tokio::test]
 async fn test_alakir_sock_cas_db_branch_sandbox_layer_and_preview_e2e() {
     #[derive(Default)]
@@ -219,8 +270,44 @@ async fn test_alakir_sock_cas_db_branch_sandbox_layer_and_preview_e2e() {
         cas: BTreeMap<String, Vec<u8>>,
         tables: BTreeMap<String, Vec<Vec<Value>>>,
         db_branches: Vec<String>,
+        deleted_db_branches: Vec<String>,
         last_exec_layers: Vec<String>,
         last_exec_test_files: String,
+        last_exec_repo: String,
+    }
+
+    fn col_index(tbl: &str, col: &str) -> usize {
+        match (tbl, col) {
+            ("conclave_repos", "name") => 0,
+            ("conclave_branches", "id") => 0,
+            ("conclave_branches", "repo") => 1,
+            ("conclave_branches", "name") => 2,
+            ("conclave_commits", "id") => 0,
+            ("conclave_merges", "id") => 0,
+            ("conclave_merges", "repo") => 1,
+            ("conclave_merge_events", "seq") => 0,
+            ("conclave_merge_events", "merge_id") => 1,
+            ("conclave_checks", "seq") => 0,
+            ("conclave_checks", "repo") => 1,
+            ("conclave_checks", "branch") => 2,
+            _ => 0,
+        }
+    }
+
+    fn parse_where(tbl: &str, sql: &str) -> Vec<(usize, String)> {
+        let Some(after_where) = sql.split("WHERE ").nth(1) else {
+            return Vec::new();
+        };
+        let cond_part = after_where.split(" ORDER BY").next().unwrap_or(after_where);
+        cond_part
+            .split(" AND ")
+            .filter_map(|clause| {
+                let (lhs, rhs) = clause.split_once("= '")?;
+                let col = lhs.trim();
+                let val = rhs.split('\'').next()?;
+                Some((col_index(tbl, col), val.to_string()))
+            })
+            .collect()
     }
 
     let state = Arc::new(Mutex::new(MockAlakirState::default()));
@@ -285,6 +372,13 @@ async fn test_alakir_sock_cas_db_branch_sandbox_layer_and_preview_e2e() {
                         .db_branches
                         .push(req["name"].as_str().unwrap().to_string());
                     (200, "application/json", b"{\"ok\":true}".to_vec())
+                } else if method == "DELETE" && path.starts_with("/v1/db/conclave/branches/") {
+                    let name = &path["/v1/db/conclave/branches/".len()..];
+                    st.lock()
+                        .unwrap()
+                        .deleted_db_branches
+                        .push(name.to_string());
+                    (200, "application/json", b"{\"ok\":true}".to_vec())
                 } else if method == "POST" && path.starts_with("/v1/db/conclave/sql") {
                     let req: Value = serde_json::from_slice(&body).unwrap();
                     let sql = req["sql"].as_str().unwrap();
@@ -313,43 +407,33 @@ async fn test_alakir_sock_cas_db_branch_sandbox_layer_and_preview_e2e() {
                         affected = 1;
                     } else if sql.starts_with("DELETE FROM ") {
                         let tbl = sql.split_whitespace().nth(2).unwrap().to_string();
-                        let key = sql.split("= '").nth(1).unwrap().trim_end_matches('\'');
+                        let preds = parse_where(&tbl, sql);
                         let entry = g.tables.entry(tbl).or_default();
                         let before = entry.len();
-                        entry.retain(|r| r.first().and_then(Value::as_str) != Some(key));
+                        entry.retain(|r| {
+                            !preds
+                                .iter()
+                                .all(|(idx, val)| r.get(*idx).and_then(Value::as_str) == Some(val))
+                        });
                         affected = (before - entry.len()) as u64;
                     } else if sql.starts_with("SELECT payload_b64 FROM ") {
                         let tbl = sql.split_whitespace().nth(3).unwrap().to_string();
+                        let preds = parse_where(&tbl, sql);
                         let all = g.tables.get(&tbl).cloned().unwrap_or_default();
                         for r in all {
-                            let payload = r.last().unwrap().clone();
-                            if let Some(after_where) = sql.split("WHERE ").nth(1) {
-                                let key = after_where
-                                    .split("= '")
-                                    .nth(1)
-                                    .unwrap()
-                                    .split('\'')
-                                    .next()
-                                    .unwrap();
-                                let match_idx =
-                                    if tbl == "conclave_merge_events" || tbl == "conclave_checks" {
-                                        1
-                                    } else {
-                                        0
-                                    };
-                                if r.get(match_idx).and_then(Value::as_str) == Some(key) {
-                                    rows.push(vec![payload]);
-                                }
-                            } else {
-                                rows.push(vec![payload]);
+                            if preds
+                                .iter()
+                                .all(|(idx, val)| r.get(*idx).and_then(Value::as_str) == Some(val))
+                            {
+                                rows.push(vec![r.last().unwrap().clone()]);
                             }
                         }
                     }
                     (
-                            200,
-                            "application/json",
-                            serde_json::to_vec(&json!({ "columns": ["payload_b64"], "rows": rows, "rows_affected": affected })).unwrap(),
-                        )
+                        200,
+                        "application/json",
+                        serde_json::to_vec(&json!({ "columns": ["payload_b64"], "rows": rows, "rows_affected": affected })).unwrap(),
+                    )
                 } else if method == "POST" && path == "/v1/sandbox/exec" {
                     let req: Value = serde_json::from_slice(&body).unwrap();
                     let mut g = st.lock().unwrap();
@@ -366,24 +450,28 @@ async fn test_alakir_sock_cas_db_branch_sandbox_layer_and_preview_e2e() {
                         .as_str()
                         .unwrap_or("")
                         .to_string();
+                    g.last_exec_repo = req["env"]["CONCLAVE_REPO"]
+                        .as_str()
+                        .unwrap_or("")
+                        .to_string();
                     let cap = req["capture_layer"].as_bool().unwrap_or(false);
                     let layer_digest = cap.then(|| {
                         "sha256:1111111111111111111111111111111111111111111111111111111111111111"
                             .to_string()
                     });
                     (
-                            200,
-                            "application/json",
-                            serde_json::to_vec(&json!({
-                                "exit_code": 0,
-                                "timed_out": false,
-                                "stdout_b64": base64::engine::general_purpose::STANDARD.encode(b"all tests passed\n"),
-                                "stderr_b64": "",
-                                "layer_digest": layer_digest,
-                                "timings": { "setup_ms": 2, "exec_ms": 10, "diff_ms": 1, "total_ms": 13 }
-                            }))
-                            .unwrap(),
-                        )
+                        200,
+                        "application/json",
+                        serde_json::to_vec(&json!({
+                            "exit_code": 0,
+                            "timed_out": false,
+                            "stdout_b64": base64::engine::general_purpose::STANDARD.encode(b"all tests passed\n"),
+                            "stderr_b64": "",
+                            "layer_digest": layer_digest,
+                            "timings": { "setup_ms": 2, "exec_ms": 10, "diff_ms": 1, "total_ms": 13 }
+                        }))
+                        .unwrap(),
+                    )
                 } else if method == "POST" && path == "/v1/sandbox/start" {
                     (
                         200,
@@ -418,6 +506,12 @@ async fn test_alakir_sock_cas_db_branch_sandbox_layer_and_preview_e2e() {
     );
     let engine = ConclaveEngine::new(store, Some(sock)).await.unwrap();
 
+    engine
+        .repo_create("billing-api", Some("Billing service".into()), None)
+        .await
+        .unwrap();
+    engine.repo_create("other-svc", None, None).await.unwrap();
+
     // Import app + .conclave/env.json referencing Mini-Neon DB `conclave`.
     let mut files = BTreeMap::new();
     files.insert(
@@ -443,29 +537,54 @@ async fn test_alakir_sock_cas_db_branch_sandbox_layer_and_preview_e2e() {
         "src/unrelated.test.ts".into(),
         "function t2() { return 42; }\n".into(),
     );
-    engine.import_files("main", files).await.unwrap();
-    engine.commit("main", "init", "test").await.unwrap();
+    engine
+        .import_files("billing-api", "main", files.clone())
+        .await
+        .unwrap();
+    engine
+        .commit("billing-api", "main", "init", "test")
+        .await
+        .unwrap();
+
+    // Importing identical files into `other-svc` must reuse CAS blobs without growing CAS blob count!
+    let cas_before = state.lock().unwrap().cas.len();
+    engine
+        .import_files("other-svc", "main", files)
+        .await
+        .unwrap();
+    assert_eq!(
+        state.lock().unwrap().cas.len(),
+        cas_before,
+        "identical symbol versions & files across repos must deduplicate in global CAS"
+    );
 
     // Build ALSB CAS env layer via `/v1/sandbox/exec` (`capture_layer: true`).
-    let built = engine.env_build("main").await.unwrap();
+    let built = engine.env_build("billing-api", "main").await.unwrap();
     assert!(built.layer_digest.starts_with("sha256:"));
 
-    // Branch creation must automatically fork a Mini-Neon CoW DB branch!
-    let feat = engine.branch_create("feat-ai", "main").await.unwrap();
-    assert_eq!(feat.db_branch.as_deref(), Some("feat-ai"));
+    // Branch creation must fork a repo-namespaced Mini-Neon CoW DB branch (`billing-api--feat-ai`)!
+    let feat = engine
+        .branch_create("billing-api", "feat-ai", "main")
+        .await
+        .unwrap();
+    assert_eq!(feat.db_branch.as_deref(), Some("billing-api--feat-ai"));
     assert_eq!(feat.env_layer.as_deref(), Some(built.layer_digest.as_str()));
     assert!(
         state
             .lock()
             .unwrap()
             .db_branches
-            .contains(&"feat-ai".to_string())
+            .contains(&"billing-api--feat-ai".to_string())
     );
 
-    // Edit ONLY `tax` on `feat-ai`, run `check_run` -> mounts `env_layer` & runs ONLY `src/core.test.ts`!
-    let syms = engine.symbol_query("feat-ai", "name:tax").await.unwrap();
+    // Edit ONLY `tax` on `billing-api/feat-ai`, run `check_run` -> mounts `env_layer` & runs ONLY `src/core.test.ts`!
+    let syms = engine
+        .symbol_query("billing-api", "feat-ai", "name:tax")
+        .await
+        .unwrap();
     engine
         .symbol_put(
+            "billing-api",
             "feat-ai",
             Some(syms[0].key.clone()),
             "src/core.ts",
@@ -474,8 +593,12 @@ async fn test_alakir_sock_cas_db_branch_sandbox_layer_and_preview_e2e() {
         )
         .await
         .unwrap();
-    let chk = engine.check_run("feat-ai", None).await.unwrap();
+    let chk = engine
+        .check_run("billing-api", "feat-ai", None)
+        .await
+        .unwrap();
     assert!(chk.ok);
+    assert_eq!(chk.repo, "billing-api");
     assert_eq!(chk.affected_tests, vec!["src/core.test.ts".to_string()]);
     assert_eq!(chk.skipped_tests, vec!["src/unrelated.test.ts".to_string()]);
     assert_eq!(
@@ -486,10 +609,11 @@ async fn test_alakir_sock_cas_db_branch_sandbox_layer_and_preview_e2e() {
         state.lock().unwrap().last_exec_test_files,
         "src/core.test.ts"
     );
+    assert_eq!(state.lock().unwrap().last_exec_repo, "billing-api");
 
     // Live preview proxy via `/v1/sandbox/start` + `/v1/sandbox/<id>/http`.
     let prev = engine
-        .preview_proxy("feat-ai", "GET", "/hello", &[], &[])
+        .preview_proxy("billing-api", "feat-ai", "GET", "/hello", &[], &[])
         .await
         .unwrap();
     assert_eq!(prev.status, 200);
@@ -497,6 +621,19 @@ async fn test_alakir_sock_cas_db_branch_sandbox_layer_and_preview_e2e() {
         String::from_utf8_lossy(&prev.body),
         "live-preview:/v1/sandbox/sbp-1/http/hello"
     );
+
+    // Deleting `billing-api` cleans up its Mini-Neon CoW branch while preserving `other-svc`.
+    engine.repo_delete("billing-api").await.unwrap();
+    assert!(
+        state
+            .lock()
+            .unwrap()
+            .deleted_db_branches
+            .contains(&"billing-api--feat-ai".to_string())
+    );
+    let remaining = engine.repo_list().await.unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].name, "other-svc");
 
     // Quick sanity on direct MCP RPC call.
     let rpc = handle_rpc(
@@ -509,7 +646,7 @@ async fn test_alakir_sock_cas_db_branch_sandbox_layer_and_preview_e2e() {
         },
     )
     .await;
-    assert!(rpc.result.unwrap()["tools"].as_array().unwrap().len() >= 18);
+    assert!(rpc.result.unwrap()["tools"].as_array().unwrap().len() >= 25);
 
     mock_daemon.abort();
     let _ = std::fs::remove_file(&sock_path);
@@ -536,6 +673,7 @@ async fn test_lsp_diagnostics_lenses_hover_call_hierarchy_and_github_slug() {
     let engine = ConclaveEngine::new(Arc::new(MemoryStore::new()), None)
         .await
         .unwrap();
+    engine.repo_create("billing-api", None, None).await.unwrap();
     let mut files = BTreeMap::new();
     files.insert(
         "src/math.ts".into(),
@@ -545,14 +683,27 @@ async fn test_lsp_diagnostics_lenses_hover_call_hierarchy_and_github_slug() {
         "src/app.ts".into(),
         "export function total(x: number) { return rate(x); }\n".into(),
     );
-    engine.import_files("main", files).await.unwrap();
-    engine.commit("main", "init", "test").await.unwrap();
-    engine.branch_create("feat", "main").await.unwrap();
-    let rate_key = engine.symbol_query("main", "name:rate").await.unwrap()[0]
+    engine
+        .import_files("billing-api", "main", files)
+        .await
+        .unwrap();
+    engine
+        .commit("billing-api", "main", "init", "test")
+        .await
+        .unwrap();
+    engine
+        .branch_create("billing-api", "feat", "main")
+        .await
+        .unwrap();
+    let rate_key = engine
+        .symbol_query("billing-api", "main", "name:rate")
+        .await
+        .unwrap()[0]
         .key
         .clone();
     engine
         .symbol_put(
+            "billing-api",
             "main",
             Some(rate_key.clone()),
             "src/math.ts",
@@ -561,9 +712,13 @@ async fn test_lsp_diagnostics_lenses_hover_call_hierarchy_and_github_slug() {
         )
         .await
         .unwrap();
-    engine.commit("main", "rate 12", "a").await.unwrap();
+    engine
+        .commit("billing-api", "main", "rate 12", "a")
+        .await
+        .unwrap();
     engine
         .symbol_put(
+            "billing-api",
             "feat",
             Some(rate_key.clone()),
             "src/math.ts",
@@ -572,8 +727,14 @@ async fn test_lsp_diagnostics_lenses_hover_call_hierarchy_and_github_slug() {
         )
         .await
         .unwrap();
-    engine.commit("feat", "rate 15", "b").await.unwrap();
-    let merge = engine.merge_start("feat", "main").await.unwrap();
+    engine
+        .commit("billing-api", "feat", "rate 15", "b")
+        .await
+        .unwrap();
+    let merge = engine
+        .merge_start("billing-api", "feat", "main")
+        .await
+        .unwrap();
 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -585,6 +746,7 @@ async fn test_lsp_diagnostics_lenses_hover_call_hierarchy_and_github_slug() {
     std::fs::create_dir_all(&ws_dir).unwrap();
     let meta = conclave::lsp::WorkspaceMeta {
         addr: addr.to_string(),
+        repo: "billing-api".into(),
         branch: "main".into(),
         merge_id: Some(merge.start.id.clone()),
     };

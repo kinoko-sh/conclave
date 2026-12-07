@@ -40,29 +40,30 @@ pub fn tool_definitions() -> Value {
     json!([
         {
             "name": "guide",
-            "description": "Explain Conclave's symbol-level VCS model, merge workflow, and Alakir sandbox/DB primitives.",
+            "description": "Explain Conclave's multi-repo symbol-level VCS model, merge workflow, and Alakir sandbox/DB primitives.",
             "inputSchema": { "type": "object", "properties": {} }
         },
         {
-            "name": "branch_list",
-            "description": "List all branches with head commit, cached env CAS layer, and Mini-Neon DB branch.",
+            "name": "repo_list",
+            "description": "List all repositories hosted in this Conclave instance.",
             "inputSchema": { "type": "object", "properties": {} }
         },
         {
-            "name": "branch_create",
-            "description": "Create a new branch (and O(1) Mini-Neon CoW DB branch if configured in .conclave/env.json).",
+            "name": "repo_create",
+            "description": "Create a new repository with an initial 'main' branch.",
             "inputSchema": {
                 "type": "object",
                 "required": ["name"],
                 "properties": {
                     "name": { "type": "string" },
-                    "from": { "type": "string", "default": "main" }
+                    "description": { "type": "string" },
+                    "github_remote": { "type": "string" }
                 }
             }
         },
         {
-            "name": "branch_delete",
-            "description": "Delete a non-main branch along with its preview sandbox and CoW DB branch.",
+            "name": "repo_delete",
+            "description": "Delete a repository along with all its branches, merges, checks, preview sandboxes, and CoW DB branches.",
             "inputSchema": {
                 "type": "object",
                 "required": ["name"],
@@ -70,12 +71,47 @@ pub fn tool_definitions() -> Value {
             }
         },
         {
-            "name": "import_files",
-            "description": "Import a map of relative file paths to source text into a branch (TS/JS parsed into symbols with rename detection).",
+            "name": "branch_list",
+            "description": "List all branches in a repository with head commit, cached env CAS layer, and Mini-Neon DB branch.",
             "inputSchema": {
                 "type": "object",
-                "required": ["files"],
+                "required": ["repo"],
+                "properties": { "repo": { "type": "string" } }
+            }
+        },
+        {
+            "name": "branch_create",
+            "description": "Create a new branch in a repository (and O(1) Mini-Neon CoW DB branch if configured in .conclave/env.json).",
+            "inputSchema": {
+                "type": "object",
+                "required": ["repo", "name"],
                 "properties": {
+                    "repo": { "type": "string" },
+                    "name": { "type": "string" },
+                    "from": { "type": "string", "default": "main" }
+                }
+            }
+        },
+        {
+            "name": "branch_delete",
+            "description": "Delete a non-default branch along with its preview sandbox and CoW DB branch.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["repo", "name"],
+                "properties": {
+                    "repo": { "type": "string" },
+                    "name": { "type": "string" }
+                }
+            }
+        },
+        {
+            "name": "import_files",
+            "description": "Import a map of relative file paths to source text into a repo branch (TS/JS parsed into symbols with rename detection).",
+            "inputSchema": {
+                "type": "object",
+                "required": ["repo", "files"],
+                "properties": {
+                    "repo": { "type": "string" },
                     "branch": { "type": "string", "default": "main" },
                     "files": { "type": "object", "additionalProperties": { "type": "string" } }
                 }
@@ -83,11 +119,12 @@ pub fn tool_definitions() -> Value {
         },
         {
             "name": "symbol_get",
-            "description": "Fetch a symbol by its stable SymbolKey on a branch.",
+            "description": "Fetch a symbol by its stable SymbolKey on a repo branch.",
             "inputSchema": {
                 "type": "object",
-                "required": ["key"],
+                "required": ["repo", "key"],
                 "properties": {
+                    "repo": { "type": "string" },
                     "branch": { "type": "string", "default": "main" },
                     "key": { "type": "string" }
                 }
@@ -95,11 +132,12 @@ pub fn tool_definitions() -> Value {
         },
         {
             "name": "symbol_put",
-            "description": "Create or update a single top-level TS/JS symbol on a branch.",
+            "description": "Create or update a single top-level TS/JS symbol on a repo branch.",
             "inputSchema": {
                 "type": "object",
-                "required": ["module", "text"],
+                "required": ["repo", "module", "text"],
                 "properties": {
+                    "repo": { "type": "string" },
                     "branch": { "type": "string", "default": "main" },
                     "key": { "type": "string" },
                     "module": { "type": "string" },
@@ -110,11 +148,12 @@ pub fn tool_definitions() -> Value {
         },
         {
             "name": "symbol_delete",
-            "description": "Delete a symbol from a branch working tree.",
+            "description": "Delete a symbol from a repo branch working tree.",
             "inputSchema": {
                 "type": "object",
-                "required": ["key"],
+                "required": ["repo", "key"],
                 "properties": {
+                    "repo": { "type": "string" },
                     "branch": { "type": "string", "default": "main" },
                     "key": { "type": "string" }
                 }
@@ -122,10 +161,12 @@ pub fn tool_definitions() -> Value {
         },
         {
             "name": "symbol_query",
-            "description": "Query symbols (e.g. 'kind:function callers-of:checkout module:src/').",
+            "description": "Query symbols in a repo branch (e.g. 'kind:function callers-of:checkout module:src/').",
             "inputSchema": {
                 "type": "object",
+                "required": ["repo"],
                 "properties": {
+                    "repo": { "type": "string" },
                     "branch": { "type": "string", "default": "main" },
                     "query": { "type": "string", "default": "" }
                 }
@@ -136,8 +177,9 @@ pub fn tool_definitions() -> Value {
             "description": "Render a module's deterministic assembled source code from its symbols.",
             "inputSchema": {
                 "type": "object",
-                "required": ["module"],
+                "required": ["repo", "module"],
                 "properties": {
+                    "repo": { "type": "string" },
                     "branch": { "type": "string", "default": "main" },
                     "module": { "type": "string" }
                 }
@@ -145,11 +187,12 @@ pub fn tool_definitions() -> Value {
         },
         {
             "name": "commit",
-            "description": "Commit the branch working tree into an immutable content-addressed Commit.",
+            "description": "Commit a repo branch working tree into an immutable content-addressed Commit.",
             "inputSchema": {
                 "type": "object",
-                "required": ["message"],
+                "required": ["repo", "message"],
                 "properties": {
+                    "repo": { "type": "string" },
                     "branch": { "type": "string", "default": "main" },
                     "message": { "type": "string" },
                     "author": { "type": "string", "default": "agent" }
@@ -158,13 +201,23 @@ pub fn tool_definitions() -> Value {
         },
         {
             "name": "log",
-            "description": "List recent commits on a branch.",
+            "description": "List recent commits on a repo branch.",
             "inputSchema": {
                 "type": "object",
+                "required": ["repo"],
                 "properties": {
+                    "repo": { "type": "string" },
                     "branch": { "type": "string", "default": "main" },
                     "limit": { "type": "integer", "default": 20 }
                 }
+            }
+        },
+        {
+            "name": "merge_list",
+            "description": "List merge sessions (optionally filtered to a single repo).",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "repo": { "type": "string" } }
             }
         },
         {
@@ -172,8 +225,9 @@ pub fn tool_definitions() -> Value {
             "description": "Dry-run a 3-way symbol merge to inspect conflicts and caller blast-radius review items.",
             "inputSchema": {
                 "type": "object",
-                "required": ["source"],
+                "required": ["repo", "source"],
                 "properties": {
+                    "repo": { "type": "string" },
                     "source": { "type": "string" },
                     "target": { "type": "string", "default": "main" }
                 }
@@ -184,8 +238,9 @@ pub fn tool_definitions() -> Value {
             "description": "Start a persisted event-sourced 3-way symbol merge session.",
             "inputSchema": {
                 "type": "object",
-                "required": ["source"],
+                "required": ["repo", "source"],
                 "properties": {
+                    "repo": { "type": "string" },
                     "source": { "type": "string" },
                     "target": { "type": "string", "default": "main" }
                 }
@@ -244,7 +299,11 @@ pub fn tool_definitions() -> Value {
             "description": "Run .conclave/env.json setup inside an Alakir Ephemeral Sandbox with capture_layer=true and pin the ALSB CAS layer digest to the branch.",
             "inputSchema": {
                 "type": "object",
-                "properties": { "branch": { "type": "string", "default": "main" } }
+                "required": ["repo"],
+                "properties": {
+                    "repo": { "type": "string" },
+                    "branch": { "type": "string", "default": "main" }
+                }
             }
         },
         {
@@ -252,7 +311,9 @@ pub fn tool_definitions() -> Value {
             "description": "Run incremental typecheck/tests in an Alakir Ephemeral Sandbox mounting the branch's ALSB CAS layer.",
             "inputSchema": {
                 "type": "object",
+                "required": ["repo"],
                 "properties": {
+                    "repo": { "type": "string" },
                     "branch": { "type": "string", "default": "main" },
                     "cmd": { "type": "array", "items": { "type": "string" } }
                 }
@@ -260,19 +321,24 @@ pub fn tool_definitions() -> Value {
         },
         {
             "name": "preview_start",
-            "description": "Start (or return) the live preview sandbox for a branch, attaching its Mini-Neon CoW DB branch.",
+            "description": "Start (or return) the live preview sandbox for a repo branch, attaching its Mini-Neon CoW DB branch.",
             "inputSchema": {
                 "type": "object",
-                "properties": { "branch": { "type": "string", "default": "main" } }
+                "required": ["repo"],
+                "properties": {
+                    "repo": { "type": "string" },
+                    "branch": { "type": "string", "default": "main" }
+                }
             }
         },
         {
             "name": "github_import",
-            "description": "Shallow-clone a GitHub repo/ref into a Conclave branch as one commit (uses GITHUB_TOKEN for private repos).",
+            "description": "Shallow-clone a GitHub repo/ref into a Conclave repo branch (auto-creates repo if omitted).",
             "inputSchema": {
                 "type": "object",
                 "required": ["url"],
                 "properties": {
+                    "repo": { "type": "string" },
                     "url": { "type": "string" },
                     "ref": { "type": "string", "default": "main" },
                     "branch": { "type": "string", "default": "main" },
@@ -282,11 +348,12 @@ pub fn tool_definitions() -> Value {
         },
         {
             "name": "github_push",
-            "description": "Export a Conclave branch onto a GitHub branch (non-forced) and optionally open a PR into 'pr' base branch.",
+            "description": "Export a Conclave repo branch onto a GitHub branch (uses repo's github_remote if url omitted) and optionally open a PR.",
             "inputSchema": {
                 "type": "object",
-                "required": ["url", "branch"],
+                "required": ["repo", "branch"],
                 "properties": {
+                    "repo": { "type": "string" },
                     "url": { "type": "string" },
                     "branch": { "type": "string" },
                     "remote_branch": { "type": "string" },
@@ -374,6 +441,8 @@ pub async fn call_tool(engine: &ConclaveEngine, name: &str, args: Value) -> Resu
             .unwrap_or(default)
             .to_string()
     };
+    let opt_str =
+        |k: &str| -> Option<String> { args.get(k).and_then(Value::as_str).map(str::to_string) };
     let req_str = |k: &str| -> Result<String> {
         args.get(k)
             .and_then(Value::as_str)
@@ -384,26 +453,51 @@ pub async fn call_tool(engine: &ConclaveEngine, name: &str, args: Value) -> Resu
     match name {
         "guide" => Ok(json!({
             "name": "conclave",
-            "model": "Symbol-level source control natively powered by Alakir (S3 CAS + Mini-Neon CoW branches + Ephemeral Sandboxes).",
+            "model": "Multi-repo symbol-level source control natively powered by Alakir (S3 CAS + Mini-Neon CoW branches + Ephemeral Sandboxes).",
             "rules": [
+                "Each Conclave instance hosts multiple repositories (`repo_create` / `repo_list` / `github_import`); immutable objects deduplicate globally in Alakir S3 CAS.",
                 "Each top-level TS/JS declaration and each import binding is an immutable content-addressed SymbolVersion under a stable ULID SymbolKey.",
                 "Renames keep the SymbolKey; 3-way merges resolve per symbol field-by-field (module, order, name, text).",
                 "Merge state is an immutable MergeStart + append-only MergeEvent log folded into live state.",
                 "Checks & previews run in Alakir Ephemeral Sandboxes mounting cached ALSB CAS layers and O(1) Mini-Neon CoW DB branches."
             ]
         })),
-        "branch_list" => Ok(serde_json::to_value(engine.branch_list().await?)?),
+        "repo_list" => Ok(serde_json::to_value(engine.repo_list().await?)?),
+        "repo_create" => {
+            let r = engine
+                .repo_create(
+                    &req_str("name")?,
+                    opt_str("description"),
+                    opt_str("github_remote"),
+                )
+                .await?;
+            Ok(serde_json::to_value(r)?)
+        }
+        "repo_delete" => {
+            engine.repo_delete(&req_str("name")?).await?;
+            Ok(json!({ "ok": true }))
+        }
+        "branch_list" => Ok(serde_json::to_value(
+            engine.branch_list(&req_str("repo")?).await?,
+        )?),
         "branch_create" => {
             let b = engine
-                .branch_create(&req_str("name")?, &str_arg("from", "main"))
+                .branch_create(
+                    &req_str("repo")?,
+                    &req_str("name")?,
+                    &str_arg("from", "main"),
+                )
                 .await?;
             Ok(serde_json::to_value(b)?)
         }
         "branch_delete" => {
-            engine.branch_delete(&req_str("name")?).await?;
+            engine
+                .branch_delete(&req_str("repo")?, &req_str("name")?)
+                .await?;
             Ok(json!({ "ok": true }))
         }
         "import_files" => {
+            let repo = req_str("repo")?;
             let branch = str_arg("branch", "main");
             let files: BTreeMap<String, String> = serde_json::from_value(
                 args.get("files")
@@ -411,75 +505,91 @@ pub async fn call_tool(engine: &ConclaveEngine, name: &str, args: Value) -> Resu
                     .ok_or_else(|| anyhow!("missing 'files' object"))?,
             )?;
             Ok(serde_json::to_value(
-                engine.import_files(&branch, files).await?,
+                engine.import_files(&repo, &branch, files).await?,
             )?)
         }
         "symbol_get" => {
+            let repo = req_str("repo")?;
             let branch = str_arg("branch", "main");
             let key = SymbolKey(req_str("key")?);
             Ok(serde_json::to_value(
-                engine.symbol_get(&branch, &key).await?,
+                engine.symbol_get(&repo, &branch, &key).await?,
             )?)
         }
         "symbol_put" => {
+            let repo = req_str("repo")?;
             let branch = str_arg("branch", "main");
-            let key = args
-                .get("key")
-                .and_then(Value::as_str)
-                .map(|s| SymbolKey(s.into()));
+            let key = opt_str("key").map(SymbolKey);
             let module = req_str("module")?;
             let order = args.get("order").and_then(Value::as_u64).map(|n| n as u32);
             let text = req_str("text")?;
             Ok(serde_json::to_value(
                 engine
-                    .symbol_put(&branch, key, &module, order, &text)
+                    .symbol_put(&repo, &branch, key, &module, order, &text)
                     .await?,
             )?)
         }
         "symbol_delete" => {
+            let repo = req_str("repo")?;
             let branch = str_arg("branch", "main");
             let key = SymbolKey(req_str("key")?);
-            let deleted = engine.symbol_delete(&branch, &key).await?;
+            let deleted = engine.symbol_delete(&repo, &branch, &key).await?;
             Ok(json!({ "deleted": deleted }))
         }
         "symbol_query" => {
+            let repo = req_str("repo")?;
             let branch = str_arg("branch", "main");
             let query = str_arg("query", "");
             Ok(serde_json::to_value(
-                engine.symbol_query(&branch, &query).await?,
+                engine.symbol_query(&repo, &branch, &query).await?,
             )?)
         }
         "assemble_module" => {
+            let repo = req_str("repo")?;
             let branch = str_arg("branch", "main");
             let module = req_str("module")?;
-            let source = engine.assemble_branch_module(&branch, &module).await?;
-            Ok(json!({ "branch": branch, "module": module, "source": source }))
+            let source = engine
+                .assemble_branch_module(&repo, &branch, &module)
+                .await?;
+            Ok(json!({ "repo": repo, "branch": branch, "module": module, "source": source }))
         }
         "commit" => {
+            let repo = req_str("repo")?;
             let branch = str_arg("branch", "main");
             let msg = req_str("message")?;
             let author = str_arg("author", "agent");
             Ok(serde_json::to_value(
-                engine.commit(&branch, &msg, &author).await?,
+                engine.commit(&repo, &branch, &msg, &author).await?,
             )?)
         }
         "log" => {
+            let repo = req_str("repo")?;
             let branch = str_arg("branch", "main");
             let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(20) as usize;
-            Ok(serde_json::to_value(engine.log(&branch, limit).await?)?)
+            Ok(serde_json::to_value(
+                engine.log(&repo, &branch, limit).await?,
+            )?)
+        }
+        "merge_list" => {
+            let repo = opt_str("repo");
+            Ok(serde_json::to_value(
+                engine.merge_list(repo.as_deref()).await?,
+            )?)
         }
         "merge_preview" => {
+            let repo = req_str("repo")?;
             let source = req_str("source")?;
             let target = str_arg("target", "main");
             Ok(serde_json::to_value(
-                engine.merge_preview(&source, &target).await?,
+                engine.merge_preview(&repo, &source, &target).await?,
             )?)
         }
         "merge_start" => {
+            let repo = req_str("repo")?;
             let source = req_str("source")?;
             let target = str_arg("target", "main");
             Ok(serde_json::to_value(
-                engine.merge_start(&source, &target).await?,
+                engine.merge_start(&repo, &source, &target).await?,
             )?)
         }
         "merge_status" => {
@@ -494,7 +604,7 @@ pub async fn call_tool(engine: &ConclaveEngine, name: &str, args: Value) -> Resu
                     .cloned()
                     .ok_or_else(|| anyhow!("missing 'resolution'"))?,
             )?;
-            let note = args.get("note").and_then(Value::as_str).map(str::to_string);
+            let note = opt_str("note");
             Ok(serde_json::to_value(
                 engine.merge_resolve(&mid, key, resolution, note).await?,
             )?)
@@ -502,7 +612,7 @@ pub async fn call_tool(engine: &ConclaveEngine, name: &str, args: Value) -> Resu
         "merge_ack" => {
             let mid = req_str("merge_id")?;
             let rev_id = req_str("review_id")?;
-            let note = args.get("note").and_then(Value::as_str).map(str::to_string);
+            let note = opt_str("note");
             Ok(serde_json::to_value(
                 engine.merge_ack(&mid, rev_id, note).await?,
             )?)
@@ -515,31 +625,53 @@ pub async fn call_tool(engine: &ConclaveEngine, name: &str, args: Value) -> Resu
             )?)
         }
         "env_build" => {
+            let repo = req_str("repo")?;
             let branch = str_arg("branch", "main");
-            Ok(serde_json::to_value(engine.env_build(&branch).await?)?)
+            Ok(serde_json::to_value(
+                engine.env_build(&repo, &branch).await?,
+            )?)
         }
         "check_run" => {
+            let repo = req_str("repo")?;
             let branch = str_arg("branch", "main");
             let cmd = args
                 .get("cmd")
                 .and_then(|v| serde_json::from_value::<Vec<String>>(v.clone()).ok());
-            Ok(serde_json::to_value(engine.check_run(&branch, cmd).await?)?)
+            Ok(serde_json::to_value(
+                engine.check_run(&repo, &branch, cmd).await?,
+            )?)
         }
         "preview_start" => {
+            let repo = req_str("repo")?;
             let branch = str_arg("branch", "main");
-            let id = engine.preview_ensure(&branch).await?;
-            Ok(json!({ "branch": branch, "sandbox_id": id, "url": format!("/preview/{branch}/") }))
+            let id = engine.preview_ensure(&repo, &branch).await?;
+            Ok(json!({
+                "repo": repo,
+                "branch": branch,
+                "sandbox_id": id,
+                "url": format!("/preview/{repo}/{branch}/")
+            }))
         }
         "github_import" => {
+            let repo = opt_str("repo");
             let url = req_str("url")?;
             let git_ref = str_arg("ref", "main");
             let branch = str_arg("branch", "main");
             let token = args.get("token").and_then(Value::as_str);
-            let res = crate::github::github_import(engine, &url, &git_ref, &branch, token).await?;
+            let res = crate::github::github_import(
+                engine,
+                repo.as_deref(),
+                &url,
+                &git_ref,
+                &branch,
+                token,
+            )
+            .await?;
             Ok(serde_json::to_value(res)?)
         }
         "github_push" => {
-            let url = req_str("url")?;
+            let repo = req_str("repo")?;
+            let url = opt_str("url");
             let branch = req_str("branch")?;
             let remote_branch = args
                 .get("remote_branch")
@@ -550,12 +682,15 @@ pub async fn call_tool(engine: &ConclaveEngine, name: &str, args: Value) -> Resu
             let token = args.get("token").and_then(Value::as_str);
             let res = crate::github::github_push(
                 engine,
-                &url,
-                &branch,
-                remote_branch,
-                pr_base,
-                msg,
-                token,
+                crate::github::GithubPushParams {
+                    repo: &repo,
+                    url: url.as_deref(),
+                    branch: &branch,
+                    remote_branch,
+                    pr_base,
+                    message: msg,
+                    token,
+                },
             )
             .await?;
             Ok(serde_json::to_value(res)?)

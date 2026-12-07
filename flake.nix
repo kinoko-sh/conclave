@@ -23,7 +23,13 @@
             extensions = [ "rustfmt" "clippy" ];
           };
           craneLib = (crane.mkLib pkgs).overrideToolchain (_: rustToolchain);
-          src = craneLib.cleanCargoSource ./.;
+          uiFilter = path: _type:
+            (builtins.match ".*\\.(html|svg)$" path) != null;
+          src = pkgs.lib.cleanSourceWith {
+            src = ./.;
+            filter = path: type:
+              (uiFilter path type) || (craneLib.filterCargoSources path type);
+          };
           commonArgs = {
             inherit src;
             pname = "conclave";

@@ -52,6 +52,8 @@ pub enum Resolution {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MergeStart {
     pub id: String,
+    #[serde(default = "crate::model::default_repo_name")]
+    pub repo: String,
     pub source_branch: String,
     pub target_branch: String,
     pub base_commit: Option<ContentHash>,
@@ -308,6 +310,7 @@ fn merge_field<T: Clone + PartialEq>(
 #[allow(clippy::too_many_arguments)]
 pub fn compute_merge_start<F>(
     merge_id: String,
+    repo: String,
     source_branch: String,
     target_branch: String,
     base_commit: Option<ContentHash>,
@@ -455,6 +458,7 @@ where
 
     let start = MergeStart {
         id: merge_id,
+        repo,
         source_branch,
         target_branch,
         base_commit,

@@ -176,6 +176,7 @@ fn test_merge_event_fold_lca_and_review_items() {
 
     let (start, _extra) = compute_merge_start(
         "m-1".into(),
+        "billing-api".into(),
         "feat".into(),
         "main".into(),
         lca,

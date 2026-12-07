@@ -18,6 +18,7 @@ use crate::engine::ConclaveEngine;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GithubImportResult {
     pub repo: String,
+    pub github_repo: String,
     pub git_ref: String,
     pub git_sha: String,
     pub branch: String,
@@ -30,6 +31,7 @@ pub struct GithubImportResult {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GithubPushResult {
     pub repo: String,
+    pub github_repo: String,
     pub branch: String,
     pub git_sha: String,
     pub pr_url: Option<String>,
@@ -86,6 +88,7 @@ impl Drop for TempWorkDir {
 
 pub async fn github_import(
     engine: &ConclaveEngine,
+    repo_opt: Option<&str>,
     repo_raw: &str,
     git_ref: &str,
     target_branch: &str,
@@ -94,6 +97,7 @@ pub async fn github_import(
     let env_token = std::env::var("GITHUB_TOKEN").ok();
     let effective_token = token.or(env_token.as_deref());
     let (slug, url) = normalize_github_repo(repo_raw, effective_token)?;
+    let conclave_repo = repo_opt.unwrap_or_else(|| slug.rsplit('/').next().unwrap_or(&slug));
     let tmp = TempWorkDir::new("gh-import")?;
 
     let status = Command::new("git")
@@ -126,12 +130,24 @@ pub async fn github_import(
     let mut files = BTreeMap::new();
     collect_repo_files(&tmp.0, &tmp.0, &mut files)?;
 
-    if engine.branch_get(target_branch).await.is_err() {
-        engine.branch_create(target_branch, "main").await?;
+    engine
+        .repo_ensure(conclave_repo, None, Some(slug.clone()))
+        .await?;
+    if engine
+        .branch_get(conclave_repo, target_branch)
+        .await
+        .is_err()
+    {
+        engine
+            .branch_create(conclave_repo, target_branch, "main")
+            .await?;
     }
-    let summary = engine.import_files(target_branch, files).await?;
+    let summary = engine
+        .import_files(conclave_repo, target_branch, files)
+        .await?;
     let commit = engine
         .commit(
+            conclave_repo,
             target_branch,
             &format!(
                 "Import {slug}@{git_ref} ({})",
@@ -142,7 +158,8 @@ pub async fn github_import(
         .await?;
 
     Ok(GithubImportResult {
-        repo: slug,
+        repo: conclave_repo.to_string(),
+        github_repo: slug,
         git_ref: git_ref.to_string(),
         git_sha,
         branch: target_branch.to_string(),
@@ -153,19 +170,37 @@ pub async fn github_import(
     })
 }
 
+pub struct GithubPushParams<'a> {
+    pub repo: &'a str,
+    pub url: Option<&'a str>,
+    pub branch: &'a str,
+    pub remote_branch: &'a str,
+    pub pr_base: Option<&'a str>,
+    pub message: Option<&'a str>,
+    pub token: Option<&'a str>,
+}
+
 pub async fn github_push(
     engine: &ConclaveEngine,
-    repo_raw: &str,
-    branch: &str,
-    remote_branch: &str,
-    pr_base: Option<&str>,
-    message: Option<&str>,
-    token: Option<&str>,
+    params: GithubPushParams<'_>,
 ) -> Result<GithubPushResult> {
+    let GithubPushParams {
+        repo,
+        url: repo_raw_opt,
+        branch,
+        remote_branch,
+        pr_base,
+        message,
+        token,
+    } = params;
+    let repo_meta = engine.repo_get(repo).await?;
+    let repo_raw = repo_raw_opt
+        .or(repo_meta.github_remote.as_deref())
+        .ok_or_else(|| anyhow!("missing 'url' and repo '{repo}' has no linked github_remote"))?;
     let env_token = std::env::var("GITHUB_TOKEN").ok();
     let effective_token = token.or(env_token.as_deref());
     let (slug, url) = normalize_github_repo(repo_raw, effective_token)?;
-    let br = engine.branch_get(branch).await?;
+    let br = engine.branch_get(repo, branch).await?;
     let files = engine.assemble_all_files(&br.working_tree).await?;
 
     let tmp = TempWorkDir::new("gh-push")?;
@@ -302,7 +337,8 @@ pub async fn github_push(
     };
 
     Ok(GithubPushResult {
-        repo: slug,
+        repo: repo.to_string(),
+        github_repo: slug,
         branch: remote_branch.to_string(),
         git_sha,
         pr_url,
