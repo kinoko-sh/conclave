@@ -326,15 +326,29 @@ impl AlakirStore {
         format!("{repo}/{name}")
     }
 
-    fn b64_json<T: serde::Serialize>(v: &T) -> Result<String> {
+    /// Persist any structured record in S3 CAS and return a compact `cas:sha256:...` pointer
+    /// so every Mini-Neon Postgres row stays well under its 4 KiB heap page limit.
+    async fn put_payload<T: serde::Serialize>(&self, v: &T) -> Result<String> {
         let raw = serde_json::to_vec(v)?;
-        Ok(base64::engine::general_purpose::STANDARD.encode(raw))
+        let hash = self.put_blob(raw).await?;
+        Ok(format!("cas:{}", hash.0))
     }
 
-    fn from_b64_json<T: serde::de::DeserializeOwned>(val: &serde_json::Value) -> Result<T> {
+    /// Decode a `cas:sha256:...` pointer via S3 CAS (falling back to legacy inline base64 JSON).
+    async fn load_payload<T: serde::de::DeserializeOwned>(
+        &self,
+        val: &serde_json::Value,
+    ) -> Result<T> {
         let s = val
             .as_str()
-            .ok_or_else(|| anyhow::anyhow!("expected base64 string column"))?;
+            .ok_or_else(|| anyhow::anyhow!("expected payload string column"))?;
+        if let Some(digest) = s.strip_prefix("cas:") {
+            let raw = self
+                .get_blob(&ContentHash(digest.to_string()))
+                .await?
+                .ok_or_else(|| anyhow::anyhow!("missing CAS payload blob {digest}"))?;
+            return Ok(serde_json::from_slice(&raw)?);
+        }
         let raw = base64::engine::general_purpose::STANDARD.decode(s)?;
         Ok(serde_json::from_slice(&raw)?)
     }
@@ -388,7 +402,7 @@ impl ConclaveStore for AlakirStore {
                 .await?;
             let mut out = Vec::with_capacity(res.rows.len());
             for row in &res.rows {
-                out.push(Self::from_b64_json(&row[0])?);
+                out.push(self.load_payload(&row[0]).await?);
             }
             Ok(out)
         })
@@ -409,13 +423,13 @@ impl ConclaveStore for AlakirStore {
             let Some(row) = res.rows.first() else {
                 return Ok(None);
             };
-            Ok(Some(Self::from_b64_json(&row[0])?))
+            Ok(Some(self.load_payload(&row[0]).await?))
         })
     }
 
     fn put_repo(&self, repo: Repo) -> BoxFuture<'_, Result<()>> {
         Box::pin(async move {
-            let b64 = Self::b64_json(&repo)?;
+            let b64 = self.put_payload(&repo).await?;
             let esc = Self::sql_escape(&repo.name);
             let _ = self
                 .sock
@@ -492,7 +506,7 @@ impl ConclaveStore for AlakirStore {
 
     fn put_commit(&self, commit: Commit) -> BoxFuture<'_, Result<()>> {
         Box::pin(async move {
-            let b64 = Self::b64_json(&commit)?;
+            let b64 = self.put_payload(&commit).await?;
             let id = Self::sql_escape(&commit.id.0);
             let _ = self
                 .sock
@@ -530,7 +544,7 @@ impl ConclaveStore for AlakirStore {
             let Some(row) = res.rows.first() else {
                 return Ok(None);
             };
-            Ok(Some(Self::from_b64_json(&row[0])?))
+            Ok(Some(self.load_payload(&row[0]).await?))
         })
     }
 
@@ -550,7 +564,7 @@ impl ConclaveStore for AlakirStore {
                 .await?;
             let mut out = Vec::with_capacity(res.rows.len());
             for row in &res.rows {
-                out.push(Self::from_b64_json(&row[0])?);
+                out.push(self.load_payload(&row[0]).await?);
             }
             Ok(out)
         })
@@ -571,13 +585,13 @@ impl ConclaveStore for AlakirStore {
             let Some(row) = res.rows.first() else {
                 return Ok(None);
             };
-            Ok(Some(Self::from_b64_json(&row[0])?))
+            Ok(Some(self.load_payload(&row[0]).await?))
         })
     }
 
     fn put_branch(&self, branch: BranchState) -> BoxFuture<'_, Result<()>> {
         Box::pin(async move {
-            let b64 = Self::b64_json(&branch)?;
+            let b64 = self.put_payload(&branch).await?;
             let pk = Self::sql_escape(&Self::branch_pk(&branch.repo, &branch.name));
             let repo = Self::sql_escape(&branch.repo);
             let name = Self::sql_escape(&branch.name);
@@ -620,7 +634,7 @@ impl ConclaveStore for AlakirStore {
 
     fn put_merge_start(&self, start: MergeStart) -> BoxFuture<'_, Result<()>> {
         Box::pin(async move {
-            let b64 = Self::b64_json(&start)?;
+            let b64 = self.put_payload(&start).await?;
             let id = Self::sql_escape(&start.id);
             let repo = Self::sql_escape(&start.repo);
             let _ = self
@@ -659,7 +673,7 @@ impl ConclaveStore for AlakirStore {
             let Some(row) = res.rows.first() else {
                 return Ok(None);
             };
-            Ok(Some(Self::from_b64_json(&row[0])?))
+            Ok(Some(self.load_payload(&row[0]).await?))
         })
     }
 
@@ -676,7 +690,7 @@ impl ConclaveStore for AlakirStore {
             let res = self.sock.db_sql(&self.db_name, None, &sql).await?;
             let mut out = Vec::with_capacity(res.rows.len());
             for row in &res.rows {
-                out.push(Self::from_b64_json(&row[0])?);
+                out.push(self.load_payload(&row[0]).await?);
             }
             Ok(out)
         })
@@ -689,7 +703,7 @@ impl ConclaveStore for AlakirStore {
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_nanos() as i64);
             let esc = Self::sql_escape(&merge_id);
-            let b64 = Self::b64_json(&ev)?;
+            let b64 = self.put_payload(&ev).await?;
             self.sock
                 .db_sql(
                     &self.db_name,
@@ -719,7 +733,7 @@ impl ConclaveStore for AlakirStore {
                 .await?;
             let mut out = Vec::with_capacity(res.rows.len());
             for row in &res.rows {
-                out.push(Self::from_b64_json(&row[0])?);
+                out.push(self.load_payload(&row[0]).await?);
             }
             Ok(out)
         })
@@ -732,7 +746,7 @@ impl ConclaveStore for AlakirStore {
                 .map_or(0, |d| d.as_nanos() as i64);
             let repo = Self::sql_escape(&check.repo);
             let branch = Self::sql_escape(&check.branch);
-            let b64 = Self::b64_json(&check)?;
+            let b64 = self.put_payload(&check).await?;
             self.sock
                 .db_sql(
                     &self.db_name,
@@ -767,7 +781,7 @@ impl ConclaveStore for AlakirStore {
             let res = self.sock.db_sql(&self.db_name, None, &sql).await?;
             let mut out = Vec::with_capacity(res.rows.len());
             for row in &res.rows {
-                out.push(Self::from_b64_json(&row[0])?);
+                out.push(self.load_payload(&row[0]).await?);
             }
             Ok(out)
         })

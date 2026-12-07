@@ -546,7 +546,8 @@ async fn test_alakir_sock_cas_db_branch_sandbox_layer_and_preview_e2e() {
         .await
         .unwrap();
 
-    // Importing identical files into `other-svc` must reuse CAS blobs without growing CAS blob count!
+    // Importing identical files into `other-svc` must reuse all symbol/file CAS blobs
+    // (only +1 CAS blob for `other-svc/main`'s BranchState pointer row, not 4+ file/symbol blobs).
     let cas_before = state.lock().unwrap().cas.len();
     engine
         .import_files("other-svc", "main", files)
@@ -554,7 +555,7 @@ async fn test_alakir_sock_cas_db_branch_sandbox_layer_and_preview_e2e() {
         .unwrap();
     assert_eq!(
         state.lock().unwrap().cas.len(),
-        cas_before,
+        cas_before + 1,
         "identical symbol versions & files across repos must deduplicate in global CAS"
     );
 
