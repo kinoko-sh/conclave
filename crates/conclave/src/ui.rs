@@ -36,6 +36,7 @@ pub fn router_with_token(engine: ConclaveEngine, token: Option<String>) -> Route
         .route("/api/v1/call/{tool}", post(rest_call_tool))
         .route("/api/v1/ui/state", get(api_ui_state))
         .route("/api/v1/ui/repo/{repo}", get(api_ui_repo))
+        .route("/api/v1/ui/file/{repo}/{branch}/{*path}", get(api_ui_file))
         .route("/", get(ui_shell))
         .route("/ui", get(ui_shell))
         .route("/ui/r/{repo}", get(ui_shell))
@@ -383,6 +384,53 @@ async fn api_ui_repo(State(engine): State<ConclaveEngine>, Path(repo): Path<Stri
         "env_json": env_json,
     }))
     .into_response()
+}
+
+async fn api_ui_file(
+    State(engine): State<ConclaveEngine>,
+    Path((repo, branch, path)): Path<(String, String, String)>,
+) -> Response {
+    let br = match engine.branch_get(&repo, &branch).await {
+        Ok(b) => b,
+        Err(e) => {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(json!({ "error": e.to_string() })),
+            )
+                .into_response();
+        }
+    };
+    let clean = path.trim_start_matches('/');
+    if let Some(hash) = br.working_tree.files.get(clean) {
+        let bytes = engine
+            .store
+            .get_blob(hash)
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        return Json(json!({
+            "path": clean,
+            "kind": "raw",
+            "hash": hash,
+            "bytes": bytes.len(),
+            "source": String::from_utf8_lossy(&bytes),
+        }))
+        .into_response();
+    }
+    match engine.assemble_branch_module(&repo, &branch, clean).await {
+        Ok(source) => Json(json!({
+            "path": clean,
+            "kind": "module",
+            "source": source,
+        }))
+        .into_response(),
+        Err(e) => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+    }
 }
 
 async fn preview_root(

@@ -255,33 +255,119 @@
   tr:last-child td { border-bottom: none; }
   tbody tr:hover td { background-color: var(--paper); background-image: var(--dither-stone-xs); }
 
-  /* Code blocks */
+  /* Code blocks & Syntax Highlighting */
   pre.code {
     margin: 0; padding: 12px 14px;
     background: var(--code-bg); color: var(--code-fg);
     border-radius: 2px; overflow-x: auto; font-size: 12px; line-height: 1.55;
     white-space: pre;
   }
+  .tok-kw  { color: #8cb4ff; font-weight: 600; }
+  .tok-fn  { color: #f6d38b; }
+  .tok-ty  { color: #7ee3c4; }
+  .tok-str { color: #a5e09b; }
+  .tok-num { color: #f2a97f; }
+  .tok-cm  { color: #7d93a8; font-style: italic; }
 
-  /* Split layout for Branch Symbols */
-  .split-2 { display: grid; grid-template-columns: 230px 1fr; gap: 16px; align-items: start; }
-  .mod-item {
-    display: flex; justify-content: space-between; align-items: center;
-    padding: 7px 10px; border-bottom: 1px solid var(--rule-2); cursor: pointer;
+  /* 3-pane File Browser (Tree | File | Symbols Outline) */
+  .ide-grid { display: grid; grid-template-columns: 224px minmax(0, 1fr) 264px; gap: 14px; align-items: start; }
+  .tree-dir {
+    padding: 5px 10px; font-family: var(--mono); font-size: 11px; font-weight: 700;
+    color: var(--mut); display: flex; align-items: center; gap: 6px; user-select: none;
+  }
+  .tree-file {
+    display: flex; justify-content: space-between; align-items: center; gap: 6px;
+    padding: 5.5px 10px; border-bottom: 1px solid var(--rule-2); cursor: pointer;
     font-family: var(--mono); font-size: 12px; color: var(--ink-2);
   }
-  .mod-item:last-child { border-bottom: none; }
-  .mod-item:hover { background: var(--paper); }
-  .mod-item.active { background-color: var(--paper); background-image: var(--dither-stone-sel); color: var(--ink); font-weight: 700; }
+  .tree-file:last-child { border-bottom: none; }
+  .tree-file:hover { background: var(--paper); color: var(--ink); }
+  .tree-file.active { background-color: var(--paper); background-image: var(--dither-stone-sel); color: var(--ink); font-weight: 700; }
+  .tree-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ext-tag {
+    font-family: var(--mono); font-size: 9.5px; font-weight: 700; padding: 0 4px;
+    border-radius: 2px; border: 1px solid var(--rule); color: var(--mut); background: var(--surface); flex-shrink: 0;
+  }
+  .ext-ts { color: var(--accent); border-color: rgba(27,79,216,0.34); background-image: var(--dither-accent); }
+  .ext-json { color: var(--warn); border-color: rgba(154,91,0,0.34); background-image: var(--dither-warn); }
 
-  /* Merge 3-way diff grid */
-  .merge-grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
-  .diff-col { border: 1px solid var(--rule); border-radius: 2px; overflow: hidden; }
+  /* Line-numbered File Viewer */
+  .code-view {
+    background: var(--code-bg); color: var(--code-fg);
+    font-family: var(--mono); font-size: 12.2px; line-height: 1.62;
+    overflow-x: auto; padding: 8px 0;
+  }
+  .code-line {
+    display: flex; min-width: max-content; padding-right: 16px;
+    border-left: 3px solid transparent; transition: background 0.12s;
+  }
+  .code-line:hover { background: rgba(255,255,255,0.035); }
+  .code-line.hl {
+    background: rgba(27, 79, 216, 0.24);
+    border-left-color: #6b9bff;
+  }
+  .code-ln {
+    width: 46px; min-width: 46px; padding: 0 12px 0 8px; text-align: right;
+    color: #5b748c; user-select: none; font-variant-numeric: tabular-nums;
+    border-right: 1px solid rgba(255,255,255,0.07); margin-right: 12px;
+  }
+  .code-src { white-space: pre; }
+
+  /* Right Symbols Outline */
+  .outline-item {
+    padding: 7px 10px; border-bottom: 1px solid var(--rule-2); cursor: pointer;
+  }
+  .outline-item:last-child { border-bottom: none; }
+  .outline-item:hover { background: var(--paper); }
+  .outline-item.active { background-color: var(--paper); background-image: var(--dither-stone-sel); }
+  .outline-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .outline-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .outline-name { font-family: var(--mono); font-size: 12px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .outline-ln { font-family: var(--mono); font-size: 10px; color: var(--mut); flex-shrink: 0; }
+  .outline-detail {
+    margin-top: 7px; padding-top: 7px; border-top: 1px dashed var(--rule);
+    font-family: var(--mono); font-size: 10.5px; color: var(--ink-2);
+    display: flex; flex-direction: column; gap: 5px;
+  }
+  .kind-pill {
+    font-family: var(--mono); font-size: 9.5px; font-weight: 700; padding: 0 4px;
+    border-radius: 2px; border: 1px solid var(--rule); background: var(--surface); color: var(--ink-2); flex-shrink: 0;
+  }
+  .kp-fn { color: var(--accent); border-color: rgba(27,79,216,0.34); background-image: var(--dither-accent); }
+  .kp-ty { color: var(--teal); border-color: rgba(15,118,110,0.36); background-image: var(--dither-teal); }
+  .kp-va { color: var(--purp); border-color: rgba(109,62,181,0.34); background-image: var(--dither-purp); }
+  .kp-im { color: var(--mut); }
+
+  /* Merge Diff Grid & Hunks */
+  .diff-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .diff-col { border: 1px solid var(--rule); border-radius: 2px; overflow: hidden; background: var(--code-bg); }
   .diff-col-head {
     padding: 6px 10px; font-family: var(--mono); font-size: 11px; font-weight: 700;
     border-bottom: 1px solid var(--rule); background-color: var(--paper); background-image: var(--dither-stone-xs);
-    display: flex; justify-content: space-between;
+    color: var(--ink); display: flex; justify-content: space-between; align-items: center; gap: 8px;
   }
+  .diff-stat-add { color: var(--ok); font-weight: 700; }
+  .diff-stat-del { color: var(--bad); font-weight: 700; }
+  .diff-view {
+    background: var(--code-bg); color: var(--code-fg);
+    font-family: var(--mono); font-size: 12px; line-height: 1.58;
+    overflow-x: auto; padding: 6px 0;
+  }
+  .diff-row { display: flex; min-width: max-content; padding-right: 12px; }
+  .diff-row.diff-add { background: rgba(21, 122, 60, 0.28); }
+  .diff-row.diff-del { background: rgba(180, 35, 24, 0.28); }
+  .diff-ln {
+    width: 32px; min-width: 32px; padding: 0 5px; text-align: right;
+    color: #5b748c; user-select: none; font-variant-numeric: tabular-nums; font-size: 11px;
+  }
+  .diff-sign {
+    width: 20px; min-width: 20px; text-align: center; user-select: none; font-weight: 700;
+    border-right: 1px solid rgba(255,255,255,0.07); margin-right: 8px;
+  }
+  .diff-add .diff-sign { color: #6ee7a0; }
+  .diff-del .diff-sign { color: #fca5a5; }
+  .diff-ctx .diff-sign { color: #4e657c; }
+  .diff-code { white-space: pre; }
 
   /* Graph canvas */
   .graph-stage {
@@ -338,9 +424,13 @@
   .view.active { display: block; }
   .row-flex { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .grid-2 { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 16px; }
+  @media (max-width: 1120px) {
+    .ide-grid { grid-template-columns: 200px minmax(0, 1fr); }
+    .ide-outline { grid-column: 1 / -1; }
+  }
   @media (max-width: 980px) {
     .spark-grid-4 { grid-template-columns: repeat(2, 1fr); }
-    .merge-grid-3, .grid-2, .split-2 { grid-template-columns: 1fr; }
+    .diff-grid-2, .grid-2, .ide-grid { grid-template-columns: 1fr; }
   }
 </style>
 </head>
@@ -379,7 +469,7 @@
           <span class="nav-left"><span class="nav-ico">◈</span><span class="nav-name">Overview</span></span>
         </div>
         <div class="nav-item" data-view="symbols" onclick="goRepoView('symbols')">
-          <span class="nav-left"><span class="nav-ico">λ</span><span class="nav-name">Symbols &amp; Modules</span></span>
+          <span class="nav-left"><span class="nav-ico">λ</span><span class="nav-name">Files &amp; Symbols</span></span>
           <span class="nav-meta" id="nav-sym-count">0</span>
         </div>
         <div class="nav-item" data-view="merge" onclick="goRepoView('merge')">
@@ -537,12 +627,12 @@
         </div>
       </section>
 
-      <!-- 2. SYMBOLS & MODULES -->
+      <!-- 2. FILES & SYMBOLS (3-pane IDE layout: File Tree | Highlighted File | Symbols Outline) -->
       <section class="view" id="view-symbols">
-        <div class="split-2">
+        <div class="ide-grid">
           <div class="panel">
             <div class="panel-head">
-              <div class="panel-title">Modules</div>
+              <div class="panel-title">Files</div>
               <span class="panel-meta" id="sym-mod-count">0</span>
             </div>
             <div id="sym-mod-list"></div>
@@ -550,17 +640,25 @@
 
           <div class="panel">
             <div class="panel-head">
-              <div class="panel-title" id="sym-mod-title">Select a module</div>
+              <div class="panel-title" id="sym-mod-title">Select a file</div>
               <div class="row-flex">
-                <button class="btn btn-xs btn-on" id="btn-sym-cards" onclick="setSymMode('cards')">Symbol Cards</button>
-                <button class="btn btn-xs" id="btn-sym-assembled" onclick="setSymMode('assembled')">Assembled File</button>
+                <button class="btn btn-xs btn-on" id="btn-sym-file" onclick="setSymMode('file')">File</button>
+                <button class="btn btn-xs" id="btn-sym-cards" onclick="setSymMode('cards')">Cards</button>
                 <button class="btn btn-xs btn-ink" onclick="openModal('modal-put-sym')">+ Put Symbol</button>
               </div>
             </div>
-            <div class="panel-body" id="sym-cards-wrap"></div>
-            <div class="panel-body" id="sym-assembled-wrap" style="display:none">
-              <pre class="code" id="sym-assembled-code"></pre>
+            <div id="sym-file-wrap">
+              <div class="code-view" id="sym-file-code"></div>
             </div>
+            <div class="panel-body" id="sym-cards-wrap" style="display:none"></div>
+          </div>
+
+          <div class="panel ide-outline">
+            <div class="panel-head">
+              <div class="panel-title">Symbols</div>
+              <span class="panel-meta" id="sym-outline-count">0</span>
+            </div>
+            <div id="sym-outline-list"></div>
           </div>
         </div>
       </section>
@@ -729,10 +827,185 @@ const S = {
   view: 'repos',
   symbols: [],
   activeMod: null,
-  symMode: 'cards',
+  symMode: 'file',
+  selectedSymKey: null,
+  activeFileData: null,
+  symLineRanges: {},
   activeMergeId: null,
   queryHits: [],
 };
+
+// ── Syntax Highlighter (TS/JS + JSON, single-pass, XSS-safe) ─────────────────
+
+const TS_KW = new Set([
+  'export','import','from','default','as','function','const','let','var','return',
+  'if','else','for','while','do','switch','case','break','continue','class','interface',
+  'type','enum','extends','implements','async','await','new','try','catch','finally',
+  'throw','readonly','public','private','protected','static','abstract','typeof','keyof',
+  'in','of','instanceof','void','never','any','unknown','number','string','boolean',
+  'null','undefined','true','false','this','super'
+]);
+
+function detectLang(path) {
+  const p = (path || '').toLowerCase();
+  if (p.endsWith('.json')) return 'json';
+  if (/\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/.test(p)) return 'ts';
+  return 'plain';
+}
+
+function highlightCodeLines(src, path) {
+  const lang = detectLang(path);
+  const lines = String(src ?? '').split('\n');
+  if (lang === 'plain') return lines.map(l => esc(l));
+
+  let inBlockComment = false;
+  return lines.map(line => {
+    let out = '';
+    let i = 0;
+    const n = line.length;
+    while (i < n) {
+      if (inBlockComment) {
+        const end = line.indexOf('*/', i);
+        if (end === -1) {
+          out += `<span class="tok-cm">${esc(line.slice(i))}</span>`;
+          break;
+        }
+        out += `<span class="tok-cm">${esc(line.slice(i, end + 2))}</span>`;
+        i = end + 2;
+        inBlockComment = false;
+        continue;
+      }
+      const ch = line[i];
+      if (lang === 'ts' && ch === '/' && line[i + 1] === '/') {
+        out += `<span class="tok-cm">${esc(line.slice(i))}</span>`;
+        break;
+      }
+      if (lang === 'ts' && ch === '/' && line[i + 1] === '*') {
+        inBlockComment = true;
+        const end = line.indexOf('*/', i + 2);
+        if (end === -1) {
+          out += `<span class="tok-cm">${esc(line.slice(i))}</span>`;
+          break;
+        }
+        out += `<span class="tok-cm">${esc(line.slice(i, end + 2))}</span>`;
+        i = end + 2;
+        inBlockComment = false;
+        continue;
+      }
+      if (ch === '"' || ch === "'" || (lang === 'ts' && ch === '`')) {
+        let j = i + 1;
+        while (j < n) {
+          if (line[j] === '\\') { j += 2; continue; }
+          if (line[j] === ch) { j++; break; }
+          j++;
+        }
+        const tok = line.slice(i, j);
+        let cls = 'tok-str';
+        if (lang === 'json' && ch === '"') {
+          let k = j;
+          while (k < n && line[k] === ' ') k++;
+          if (line[k] === ':') cls = 'tok-kw';
+        }
+        out += `<span class="${cls}">${esc(tok)}</span>`;
+        i = j;
+        continue;
+      }
+      if (/[0-9]/.test(ch) && (i === 0 || !/[A-Za-z0-9_$]/.test(line[i - 1]))) {
+        let j = i + 1;
+        while (j < n && /[0-9a-fA-FxX._]/.test(line[j])) j++;
+        out += `<span class="tok-num">${esc(line.slice(i, j))}</span>`;
+        i = j;
+        continue;
+      }
+      if (/[A-Za-z_$]/.test(ch)) {
+        let j = i + 1;
+        while (j < n && /[A-Za-z0-9_$]/.test(line[j])) j++;
+        const word = line.slice(i, j);
+        if (lang === 'json') {
+          if (word === 'true' || word === 'false' || word === 'null') {
+            out += `<span class="tok-kw">${esc(word)}</span>`;
+          } else {
+            out += esc(word);
+          }
+        } else if (TS_KW.has(word)) {
+          out += `<span class="tok-kw">${esc(word)}</span>`;
+        } else {
+          let k = j;
+          while (k < n && line[k] === ' ') k++;
+          if (line[k] === '(') {
+            out += `<span class="tok-fn">${esc(word)}</span>`;
+          } else if (/^[A-Z][A-Za-z0-9_]*$/.test(word)) {
+            out += `<span class="tok-ty">${esc(word)}</span>`;
+          } else {
+            out += esc(word);
+          }
+        }
+        i = j;
+        continue;
+      }
+      out += esc(ch);
+      i++;
+    }
+    return out;
+  });
+}
+
+// ── Line-by-Line LCS Diff Engine ─────────────────────────────────────────────
+
+function diffLines(oldText, newText) {
+  const a = oldText ? String(oldText).split('\n') : [];
+  const b = newText ? String(newText).split('\n') : [];
+  const m = a.length, n = b.length;
+  const dp = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));
+  for (let i = m - 1; i >= 0; i--) {
+    for (let j = n - 1; j >= 0; j--) {
+      dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    }
+  }
+  const rows = [];
+  let i = 0, j = 0, oldLn = 1, newLn = 1, adds = 0, dels = 0;
+  while (i < m && j < n) {
+    if (a[i] === b[j]) {
+      rows.push({ type: 'ctx', oldLn: oldLn++, newLn: newLn++, text: a[i] });
+      i++; j++;
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+      rows.push({ type: 'del', oldLn: oldLn++, newLn: '', text: a[i] });
+      dels++; i++;
+    } else {
+      rows.push({ type: 'add', oldLn: '', newLn: newLn++, text: b[j] });
+      adds++; j++;
+    }
+  }
+  while (i < m) { rows.push({ type: 'del', oldLn: oldLn++, newLn: '', text: a[i++] }); dels++; }
+  while (j < n) { rows.push({ type: 'add', oldLn: '', newLn: newLn++, text: b[j++] }); adds++; }
+  return { rows, adds, dels };
+}
+
+function renderDiffPane(title, baseText, sideText, path) {
+  const { rows, adds, dels } = diffLines(baseText, sideText);
+  const hlLines = highlightCodeLines(rows.map(r => r.text).join('\n'), path);
+  const body = rows.length
+    ? rows.map((r, idx) => {
+        const sign = r.type === 'add' ? '+' : r.type === 'del' ? '-' : ' ';
+        return `<div class="diff-row diff-${r.type}">
+          <span class="diff-ln">${r.oldLn}</span>
+          <span class="diff-ln">${r.newLn}</span>
+          <span class="diff-sign">${sign}</span>
+          <span class="diff-code">${hlLines[idx] || ' '}</span>
+        </div>`;
+      }).join('')
+    : `<div class="diff-row diff-ctx"><span class="diff-ln"></span><span class="diff-ln"></span><span class="diff-sign"> </span><span class="diff-code tok-cm">(empty)</span></div>`;
+  return `<div class="diff-col">
+    <div class="diff-col-head">
+      <span>${esc(title)}</span>
+      <span class="row-flex" style="gap:6px">
+        <span class="diff-stat-add">+${adds}</span>
+        <span class="diff-stat-del">-${dels}</span>
+      </span>
+    </div>
+    <div class="diff-view">${body}</div>
+  </div>`;
+}
 
 function esc(s) {
   return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -794,7 +1067,7 @@ function updateCrumb() {
     c.innerHTML = `<a onclick="goRepos()">Conclave</a><span class="sep">/</span><span>Repositories</span>`;
     return;
   }
-  const titles = { overview:'Overview', symbols:'Symbols & Modules', merge:'Merges', query:'Query & Blast Graph', sandboxes:'Checks & Sandboxes' };
+  const titles = { overview:'Overview', symbols:'Files & Symbols', merge:'Merges', query:'Query & Blast Graph', sandboxes:'Checks & Sandboxes' };
   c.innerHTML = `<a onclick="goRepos()">Conclave</a><span class="sep">/</span><a onclick="goRepoView('overview')">${esc(S.repo)}</a><span class="sep">/</span><span>${titles[S.view]||S.view}</span><span class="sub">branch: ${esc(S.branch)}</span>`;
 }
 
@@ -1022,73 +1295,230 @@ function renderOverview() {
   }
 }
 
-function renderSymbolsView() {
+function kindBadgeInfo(kind) {
+  switch (kind) {
+    case 'function': return ['fn', 'kp-fn'];
+    case 'class': return ['cls', 'kp-ty'];
+    case 'interface': return ['ifc', 'kp-ty'];
+    case 'type_alias': return ['type', 'kp-ty'];
+    case 'enum': return ['enum', 'kp-ty'];
+    case 'const': return ['const', 'kp-va'];
+    case 'import': return ['imp', 'kp-im'];
+    default: return ['stmt', 'kp-im'];
+  }
+}
+
+function fileExtBadge(path) {
+  if (/\.tsx?$/.test(path)) return `<span class="ext-tag ext-ts">TS</span>`;
+  if (/\.jsx?$/.test(path)) return `<span class="ext-tag ext-ts">JS</span>`;
+  if (/\.json$/.test(path)) return `<span class="ext-tag ext-json">JSON</span>`;
+  const dot = path.lastIndexOf('.');
+  return dot > 0 ? `<span class="ext-tag">${esc(path.slice(dot + 1).toUpperCase().slice(0, 4))}</span>` : '';
+}
+
+function renderFileTreeHtml(allPaths, byMod) {
+  const root = { dirs: {}, files: [] };
+  for (const p of allPaths) {
+    const parts = p.split('/');
+    let node = root;
+    for (let i = 0; i < parts.length - 1; i++) {
+      node = (node.dirs[parts[i]] ||= { dirs: {}, files: [] });
+    }
+    node.files.push({ name: parts[parts.length - 1], path: p });
+  }
+  function walk(node, depth) {
+    let html = '';
+    for (const dir of Object.keys(node.dirs).sort()) {
+      html += `<div class="tree-dir" style="padding-left:${10 + depth * 12}px">▾ ${esc(dir)}/</div>`;
+      html += walk(node.dirs[dir], depth + 1);
+    }
+    for (const f of node.files.sort((a, b) => a.name.localeCompare(b.name))) {
+      const active = f.path === S.activeMod ? ' active' : '';
+      const cnt = byMod[f.path]?.length;
+      html += `<div class="tree-file${active}" style="padding-left:${14 + depth * 12}px" onclick="pickMod('${esc(f.path)}')">
+        <span class="tree-name">${esc(f.name)}</span>
+        <span class="row-flex" style="gap:4px;flex-shrink:0">${cnt ? `<span class="mut" style="font-size:10px">${cnt}</span>` : ''}${fileExtBadge(f.path)}</span>
+      </div>`;
+    }
+    return html;
+  }
+  return walk(root, 0);
+}
+
+function computeSymLineRanges(source, syms) {
+  const lines = String(source || '').split('\n');
+  const ranges = {};
+  for (const s of syms) {
+    const first = (s.version.text || '').split('\n').find(l => l.trim().length > 0)?.trim() || '';
+    const lineCount = Math.max(1, (s.version.text || '').split('\n').length);
+    let start = -1;
+    if (first) {
+      start = lines.findIndex(l => l.trim() === first || l.includes(first));
+    }
+    if (start === -1 && s.version.name) {
+      start = lines.findIndex(l => l.includes(s.version.name));
+    }
+    if (start >= 0) {
+      ranges[s.key] = { start: start + 1, end: Math.min(lines.length, start + lineCount) };
+    }
+  }
+  return ranges;
+}
+
+function renderCodeViewer(source, path) {
+  const hl = highlightCodeLines(source, path);
+  const hlRange = S.selectedSymKey ? S.symLineRanges[S.selectedSymKey] : null;
+  document.getElementById('sym-file-code').innerHTML = hl.map((lineHtml, idx) => {
+    const ln = idx + 1;
+    const isHl = hlRange && ln >= hlRange.start && ln <= hlRange.end;
+    return `<div class="code-line${isHl ? ' hl' : ''}" id="code-ln-${ln}"><span class="code-ln">${ln}</span><span class="code-src">${lineHtml || ' '}</span></div>`;
+  }).join('');
+}
+
+function renderOutlinePanel(list, fileData) {
+  const el = document.getElementById('sym-outline-list');
+  if (fileData?.kind === 'raw') {
+    document.getElementById('sym-outline-count').textContent = 'raw';
+    el.innerHTML = `<div class="panel-body" style="font-family:var(--mono);font-size:11.5px;display:flex;flex-direction:column;gap:8px">
+      <span class="badge b-warn">Raw CAS File</span>
+      <div><span class="mut">Path:</span> ${esc(fileData.path)}</div>
+      <div><span class="mut">Bytes:</span> ${fileData.bytes ?? 0}</div>
+      <div><span class="mut">Digest:</span> ${esc(shortHash(fileData.hash))}</div>
+      <div class="mut" style="font-size:11px">Non-TS/JS files are stored content-addressed in Alakir S3 CAS.</div>
+    </div>`;
+    return;
+  }
+  document.getElementById('sym-outline-count').textContent = list.length;
+  if (!list.length) {
+    el.innerHTML = `<div class="empty">No symbols in this file.</div>`;
+    return;
+  }
+  el.innerHTML = list.map(s => {
+    const [lbl, cls] = kindBadgeInfo(s.version.kind);
+    const active = S.selectedSymKey === s.key;
+    const range = S.symLineRanges[s.key];
+    const refs = (s.version.refs || []).slice(0, 8);
+    return `<div class="outline-item${active ? ' active' : ''}" onclick="selectOutlineSymbol('${esc(s.key)}')">
+      <div class="outline-top">
+        <span class="outline-left">
+          <span class="kind-pill ${cls}">${lbl}</span>
+          <span class="outline-name">${esc(s.version.name)}</span>
+          ${s.version.exported ? '<span class="badge b-ok" style="padding:0 4px;font-size:9px">exp</span>' : ''}
+        </span>
+        <span class="outline-ln">${range ? ':' + range.start : ''}</span>
+      </div>
+      ${active ? `<div class="outline-detail">
+        <div><span class="mut">key:</span> ${esc(s.key)}</div>
+        <div><span class="mut">cas:</span> ${esc(shortHash(s.hash))}</div>
+        ${refs.length ? `<div class="row-flex" style="gap:4px"><span class="mut">refs:</span> ${refs.map(r => `<span class="badge b-mut" style="padding:0 5px;font-size:10px">${esc(r)}</span>`).join('')}</div>` : ''}
+        <div class="row-flex" style="margin-top:2px">
+          <button class="btn btn-xs" onclick="event.stopPropagation();jumpCallers('${esc(s.version.name)}')">Callers →</button>
+        </div>
+      </div>` : ''}
+    </div>`;
+  }).join('');
+}
+
+function selectOutlineSymbol(key) {
+  S.selectedSymKey = S.selectedSymKey === key ? null : key;
+  const list = S.symbols.filter(s => s.version.module === S.activeMod);
+  if (S.activeFileData) renderCodeViewer(S.activeFileData.source || '', S.activeMod);
+  renderOutlinePanel(list, S.activeFileData);
+  const range = S.selectedSymKey ? S.symLineRanges[S.selectedSymKey] : null;
+  if (range) {
+    document.getElementById('code-ln-' + range.start)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+}
+
+function jumpCallers(symName) {
+  goRepoView('query');
+  applyQuery('callers-of:' + symName);
+}
+
+async function renderSymbolsView() {
   const byMod = {};
   for (const s of S.symbols) {
     (byMod[s.version.module] ||= []).push(s);
   }
-  const mods = Object.keys(byMod).sort();
-  document.getElementById('sym-mod-count').textContent = mods.length;
-  if (!mods.length) {
-    document.getElementById('sym-mod-list').innerHTML = `<div class="empty">No TS/JS modules on <b>${esc(S.branch)}</b></div>`;
-    document.getElementById('sym-mod-title').textContent = 'No symbols';
-    document.getElementById('sym-cards-wrap').innerHTML = `<div class="empty">Push files via CLI, MCP <code>import_files</code>, or click <b>+ Put Symbol</b>.</div>`;
+  const activeBr = S.repoData?.branches?.find(b => b.name === S.branch);
+  const rawPaths = Object.keys(activeBr?.working_tree?.files || {});
+  const allPaths = Array.from(new Set([...Object.keys(byMod), ...rawPaths])).sort();
+
+  document.getElementById('sym-mod-count').textContent = allPaths.length;
+  if (!allPaths.length) {
+    document.getElementById('sym-mod-list').innerHTML = `<div class="empty">No files on <b>${esc(S.branch)}</b></div>`;
+    document.getElementById('sym-mod-title').textContent = 'No files';
+    document.getElementById('sym-file-code').innerHTML = `<div class="empty">Push files via CLI, MCP <code>import_files</code>, or click <b>+ Put Symbol</b>.</div>`;
+    document.getElementById('sym-outline-list').innerHTML = '';
     return;
   }
-  if (!S.activeMod || !byMod[S.activeMod]) S.activeMod = mods[0];
+  if (!S.activeMod || !allPaths.includes(S.activeMod)) {
+    S.activeMod = allPaths.find(p => byMod[p]) || allPaths[0];
+    S.selectedSymKey = null;
+  }
 
-  document.getElementById('sym-mod-list').innerHTML = mods.map(m =>
-    `<div class="mod-item${m===S.activeMod?' active':''}" onclick="pickMod('${esc(m)}')"><span>${esc(m)}</span><span class="badge b-mut">${byMod[m].length}</span></div>`
-  ).join('');
-
+  document.getElementById('sym-mod-list').innerHTML = renderFileTreeHtml(allPaths, byMod);
   const list = byMod[S.activeMod] || [];
-  document.getElementById('sym-mod-title').innerHTML = `${esc(S.activeMod)} <span class="badge b-mut">${list.length} symbols</span>`;
-  document.getElementById('sym-cards-wrap').innerHTML = list.map(s => {
-    const refs = (s.version.refs || []).map(r => `<span class="badge b-mut">${esc(r)}</span>`).join(' ');
-    return `<div class="panel" style="margin-bottom:12px">
-      <div class="panel-head">
-        <div class="panel-title">
-          <span class="badge b-run">${esc(s.version.kind)}</span>
-          <b>${esc(s.version.name)}</b>
-          ${s.version.exported?'<span class="badge b-ok">export</span>':''}
-        </div>
-        <div class="row-flex">
-          <span class="panel-meta">key: ${esc(s.key)}</span>
-          <span class="badge b-mut">${esc(shortHash(s.hash))}</span>
-        </div>
-      </div>
-      <div class="panel-body">
-        <pre class="code">${esc(s.version.text)}</pre>
-        ${refs?`<div class="row-flex" style="margin-top:8px"><span class="mut mono" style="font-size:11px">refs:</span> ${refs}</div>`:''}
-      </div>
-    </div>`;
-  }).join('');
 
-  if (S.symMode === 'assembled') loadAssembledModule();
+  // Cards view (secondary toggle)
+  document.getElementById('sym-cards-wrap').innerHTML = list.length
+    ? list.map(s => {
+        const refs = (s.version.refs || []).map(r => `<span class="badge b-mut">${esc(r)}</span>`).join(' ');
+        const hl = highlightCodeLines(s.version.text, S.activeMod).join('\n');
+        return `<div class="panel" style="margin-bottom:12px">
+          <div class="panel-head">
+            <div class="panel-title">
+              <span class="badge b-run">${esc(s.version.kind)}</span>
+              <b>${esc(s.version.name)}</b>
+              ${s.version.exported?'<span class="badge b-ok">export</span>':''}
+            </div>
+            <div class="row-flex">
+              <span class="panel-meta">key: ${esc(s.key)}</span>
+              <span class="badge b-mut">${esc(shortHash(s.hash))}</span>
+            </div>
+          </div>
+          <div class="panel-body">
+            <pre class="code">${hl}</pre>
+            ${refs?`<div class="row-flex" style="margin-top:8px"><span class="mut mono" style="font-size:11px">refs:</span> ${refs}</div>`:''}
+          </div>
+        </div>`;
+      }).join('')
+    : `<div class="empty">Raw CAS file (switch to <b>File</b> view to inspect).</div>`;
+
+  await loadActiveFile(list);
+}
+
+async function loadActiveFile(list) {
+  if (!S.repo || !S.activeMod) return;
+  try {
+    const encodedPath = S.activeMod.split('/').map(encodeURIComponent).join('/');
+    const data = await apiGet(`/api/v1/ui/file/${encodeURIComponent(S.repo)}/${encodeURIComponent(S.branch)}/${encodedPath}`);
+    S.activeFileData = data;
+    const lineCount = (data.source || '').split('\n').length;
+    const badge = data.kind === 'raw'
+      ? `<span class="badge b-warn">raw · ${data.bytes ?? 0} B</span>`
+      : `<span class="badge b-mut">${lineCount} lines · ${list.length} symbols</span>`;
+    document.getElementById('sym-mod-title').innerHTML = `${fileExtBadge(S.activeMod)} <span>${esc(S.activeMod)}</span> ${badge}`;
+    S.symLineRanges = data.kind === 'module' ? computeSymLineRanges(data.source || '', list) : {};
+    renderCodeViewer(data.source || '', S.activeMod);
+    renderOutlinePanel(list, data);
+  } catch (e) {
+    document.getElementById('sym-file-code').innerHTML = `<div class="empty">Error loading file: ${esc(e.message)}</div>`;
+  }
 }
 
 function pickMod(m) {
   S.activeMod = m;
+  S.selectedSymKey = null;
   renderSymbolsView();
 }
 
-async function setSymMode(mode) {
+function setSymMode(mode) {
   S.symMode = mode;
+  document.getElementById('sym-file-wrap').style.display = mode === 'file' ? 'block' : 'none';
   document.getElementById('sym-cards-wrap').style.display = mode === 'cards' ? 'block' : 'none';
-  document.getElementById('sym-assembled-wrap').style.display = mode === 'assembled' ? 'block' : 'none';
+  document.getElementById('btn-sym-file').classList.toggle('btn-on', mode === 'file');
   document.getElementById('btn-sym-cards').classList.toggle('btn-on', mode === 'cards');
-  document.getElementById('btn-sym-assembled').classList.toggle('btn-on', mode === 'assembled');
-  if (mode === 'assembled') await loadAssembledModule();
-}
-
-async function loadAssembledModule() {
-  if (!S.repo || !S.activeMod) return;
-  try {
-    const res = await callTool('assemble_module', { repo: S.repo, branch: S.branch, module: S.activeMod });
-    document.getElementById('sym-assembled-code').textContent = res.source || '';
-  } catch (e) {
-    document.getElementById('sym-assembled-code').textContent = '// error: ' + e.message;
-  }
 }
 
 function renderMergesView() {
@@ -1145,10 +1575,9 @@ function renderMergesView() {
             </div>`:''}
           </div>
           <div class="panel-body">
-            <div class="merge-grid-3">
-              <div class="diff-col"><div class="diff-col-head"><span>OURS (${esc(m.start.target_branch)})</span></div><pre class="code">${esc(c.ours?.text ?? '<deleted>')}</pre></div>
-              <div class="diff-col"><div class="diff-col-head"><span>THEIRS (${esc(m.start.source_branch)})</span></div><pre class="code">${esc(c.theirs?.text ?? '<deleted>')}</pre></div>
-              <div class="diff-col"><div class="diff-col-head"><span>BASE (LCA)</span></div><pre class="code">${esc(c.base?.text ?? '<none>')}</pre></div>
+            <div class="diff-grid-2">
+              ${renderDiffPane(`OURS (${m.start.target_branch}) vs BASE`, c.base?.text ?? '', c.ours?.text ?? '', c.module)}
+              ${renderDiffPane(`THEIRS (${m.start.source_branch}) vs BASE`, c.base?.text ?? '', c.theirs?.text ?? '', c.module)}
             </div>
           </div>
         </div>`;
@@ -1274,7 +1703,9 @@ function renderSandboxesView() {
     br?.env_layer ? `<span class="badge b-purp">ALSB: ${esc(shortHash(br.env_layer))}</span>` : `<span class="badge b-mut">no ALSB layer</span>`,
     br?.db_branch ? `<span class="badge b-teal">DB: ${esc(br.db_branch)}</span>` : '',
   ].join(' ');
-  document.getElementById('sb-env-json').textContent = d.env_json || '// No .conclave/env.json found on default branch';
+  document.getElementById('sb-env-json').innerHTML = d.env_json
+    ? highlightCodeLines(d.env_json, '.conclave/env.json').join('\n')
+    : `<span class="tok-cm">// No .conclave/env.json found on default branch</span>`;
 
   const wrap = document.getElementById('sb-checks-wrap');
   if (!d.checks.length) {

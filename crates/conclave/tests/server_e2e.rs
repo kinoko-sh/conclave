@@ -256,6 +256,17 @@ async fn test_mcp_symbol_workflow_merge_conflict_and_ui() {
     let repo_json: Value = serde_json::from_slice(&repo_body).unwrap();
     assert_eq!(repo_json["branches"].as_array().unwrap().len(), 2);
     assert_eq!(repo_json["merges"].as_array().unwrap().len(), 1);
+    let (st_file, file_body) = http_call(
+        addr,
+        "GET",
+        "/api/v1/ui/file/billing-api/main/src/math.ts",
+        None,
+    )
+    .await;
+    assert_eq!(st_file, 200);
+    let file_json: Value = serde_json::from_slice(&file_body).unwrap();
+    assert_eq!(file_json["kind"], "module");
+    assert!(file_json["source"].as_str().unwrap().contains("x * 15"));
 
     srv.abort();
 }
