@@ -2,24 +2,66 @@
   description = "Conclave — symbol-level source control built natively on Alakir primitives";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     alakir.url = "github:kinoko-sh/alakir";
+    nixpkgs.follows = "alakir/nixpkgs";
+    crane.follows = "alakir/crane";
+    rust-overlay.follows = "alakir/rust-overlay";
   };
 
-  outputs = { self, nixpkgs, alakir }:
+  outputs = { self, alakir, nixpkgs, crane, rust-overlay }:
     let
-      systems = [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" "x86_64-darwin" ];
-      forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f (import nixpkgs { inherit system; }));
+      systems = [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ];
+      pkgsFor = system: import nixpkgs {
+        inherit system;
+        overlays = [ (import rust-overlay) ];
+      };
+      forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f (pkgsFor system));
+
+      mkConclave = pkgs:
+        let
+          rustToolchain = pkgs.rust-bin.stable.latest.minimal.override {
+            extensions = [ "rustfmt" "clippy" ];
+          };
+          craneLib = (crane.mkLib pkgs).overrideToolchain (_: rustToolchain);
+          src = craneLib.cleanCargoSource ./.;
+          commonArgs = {
+            inherit src;
+            pname = "conclave";
+            version = "0.1.0";
+            strictDeps = true;
+          };
+          cargoArtifacts = craneLib.buildDepsOnly commonArgs;
+          package = craneLib.buildPackage (commonArgs // {
+            inherit cargoArtifacts;
+            doCheck = false;
+          });
+        in
+        {
+          inherit package;
+          checks = {
+            fmt = craneLib.cargoFmt {
+              inherit src;
+              pname = "conclave";
+              version = "0.1.0";
+            };
+            clippy = craneLib.cargoClippy (commonArgs // {
+              inherit cargoArtifacts;
+              cargoClippyExtraArgs = "--workspace --all-targets -- -D warnings";
+            });
+            tests = craneLib.cargoTest (commonArgs // {
+              inherit cargoArtifacts;
+              cargoTestExtraArgs = "--workspace";
+            });
+            build = package;
+          };
+        };
     in
     {
       packages = forAllSystems (pkgs: {
-        default = pkgs.rustPlatform.buildRustPackage {
-          pname = "conclave";
-          version = "0.1.0";
-          src = ./.;
-          cargoLock.lockFile = ./Cargo.lock;
-        };
+        default = (mkConclave pkgs).package;
       });
+
+      checks = forAllSystems (pkgs: (mkConclave pkgs).checks);
 
       # Native Alakir App bundle (`alakir deploy .#alakir.<system>.default`)
       alakir = forAllSystems (pkgs: {
