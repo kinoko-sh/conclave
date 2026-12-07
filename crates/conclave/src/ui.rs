@@ -2,10 +2,13 @@
 //! (`/ui`, `/ui/r/{repo}`, `/ui/merge/{id}` + `/api/v1/ui/*`), logo asset, health probe (`/healthz`),
 //! and live Ephemeral Sandbox branch previews (`/preview/{repo}/{branch}/*`).
 
+use std::sync::Arc;
+
 use axum::body::Body;
 use axum::extract::{Path, State};
-use axum::http::{HeaderName, HeaderValue, Request, StatusCode, header};
-use axum::response::{Html, IntoResponse, Response};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Request, StatusCode, header};
+use axum::middleware::{self, Next};
+use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{any, get, post};
 use axum::{Json, Router};
 use conclave_core::merge::MergeStatus;
@@ -18,13 +21,21 @@ const UI_HTML: &str = include_str!("ui.html");
 const LOGO_SVG: &str = include_str!("../../../assets/conclave-logo.svg");
 
 pub fn router(engine: ConclaveEngine) -> Router {
+    router_with_token(engine, None)
+}
+
+pub fn router_with_token(engine: ConclaveEngine, token: Option<String>) -> Router {
+    let token = token.filter(|t| !t.trim().is_empty()).map(Arc::new);
+    let auth_state = token.clone();
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
+        .route("/assets/conclave-logo.svg", get(asset_logo))
+        .route("/login", get(login_page).post(login_submit))
+        .route("/logout", get(logout))
         .route("/mcp", post(mcp_endpoint))
         .route("/api/v1/call/{tool}", post(rest_call_tool))
         .route("/api/v1/ui/state", get(api_ui_state))
         .route("/api/v1/ui/repo/{repo}", get(api_ui_repo))
-        .route("/assets/conclave-logo.svg", get(asset_logo))
         .route("/", get(ui_shell))
         .route("/ui", get(ui_shell))
         .route("/ui/r/{repo}", get(ui_shell))
@@ -33,7 +44,207 @@ pub fn router(engine: ConclaveEngine) -> Router {
         .route("/ui/merge/{id}", get(ui_shell))
         .route("/preview/{repo}/{branch}", any(preview_root))
         .route("/preview/{repo}/{branch}/{*rest}", any(preview_subpath))
+        .layer(middleware::from_fn_with_state(auth_state, auth_middleware))
+        .layer(axum::Extension(token))
         .with_state(engine)
+}
+
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn extract_cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    let raw = headers.get(header::COOKIE)?.to_str().ok()?;
+    for part in raw.split(';') {
+        if let Some((k, v)) = part.trim().split_once('=')
+            && k.trim() == name
+        {
+            return Some(v.trim());
+        }
+    }
+    None
+}
+
+fn is_authorized(headers: &HeaderMap, expected: &str) -> bool {
+    if let Some(auth) = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        && let Some(bearer) = auth.strip_prefix("Bearer ")
+        && ct_eq(bearer.trim().as_bytes(), expected.as_bytes())
+    {
+        return true;
+    }
+    if let Some(cookie) = extract_cookie(headers, "conclave_token")
+        && ct_eq(cookie.as_bytes(), expected.as_bytes())
+    {
+        return true;
+    }
+    false
+}
+
+async fn auth_middleware(
+    State(token): State<Option<Arc<String>>>,
+    req: Request<Body>,
+    next: Next,
+) -> Response {
+    let Some(expected) = token else {
+        return next.run(req).await;
+    };
+    let path = req.uri().path();
+    if matches!(
+        path,
+        "/healthz" | "/assets/conclave-logo.svg" | "/login" | "/logout"
+    ) {
+        return next.run(req).await;
+    }
+    if is_authorized(req.headers(), expected.as_str()) {
+        return next.run(req).await;
+    }
+    if path == "/" || path == "/ui" || path.starts_with("/ui/") {
+        return Redirect::to("/login").into_response();
+    }
+    (
+        StatusCode::UNAUTHORIZED,
+        [(header::WWW_AUTHENTICATE, "Bearer")],
+        Json(json!({ "error": "unauthorized" })),
+    )
+        .into_response()
+}
+
+fn render_login(error: Option<&str>) -> Html<String> {
+    let err_html = match error {
+        Some(msg) => format!(
+            r#"<div style="margin-bottom:12px;padding:8px 10px;border:1px solid rgba(180,35,24,.35);border-radius:3px;color:#b42318;font-family:ui-monospace,monospace;font-size:12px;background:#fdfcfa">{msg}</div>"#
+        ),
+        None => String::new(),
+    };
+    Html(format!(
+        r#"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Sign in · Conclave</title>
+<link rel="icon" type="image/svg+xml" href="/assets/conclave-logo.svg"/>
+<style>
+  body{{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f6f4ee;color:#10263a;font:13.5px/1.5 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif}}
+  .card{{width:360px;max-width:92vw;background:#fdfcfa;border:1px solid #d8d4c8;border-top:3px solid #10263a;border-radius:3px;padding:22px 24px}}
+  .brand{{display:flex;align-items:center;gap:10px;font:700 14px ui-monospace,monospace;letter-spacing:.1em;margin-bottom:14px}}
+  label{{display:block;font:700 10.5px ui-monospace,monospace;text-transform:uppercase;color:#6c7c8c;margin-bottom:5px}}
+  input{{width:100%;box-sizing:border-box;padding:8px 10px;font:12.5px ui-monospace,monospace;border:1px solid #d8d4c8;border-radius:3px;background:#f6f4ee;color:#10263a;margin-bottom:14px}}
+  input:focus{{outline:none;border-color:#10263a}}
+  button{{width:100%;padding:8px 12px;border:1px solid #10263a;border-radius:3px;background:#10263a;color:#f6f4ee;font-weight:700;cursor:pointer}}
+</style>
+</head>
+<body>
+<form class="card" method="POST" action="/login">
+  <div class="brand"><img src="/assets/conclave-logo.svg" width="21" height="20" alt=""/>CONCLAVE</div>
+  {err_html}
+  <label for="token">API Token</label>
+  <input id="token" name="token" type="password" autocomplete="current-password" autofocus required placeholder="Enter CONCLAVE_TOKEN"/>
+  <button type="submit">Sign in</button>
+</form>
+</body>
+</html>"#
+    ))
+}
+
+async fn login_page(axum::Extension(token): axum::Extension<Option<Arc<String>>>) -> Response {
+    if token.is_none() {
+        return Redirect::to("/ui").into_response();
+    }
+    render_login(None).into_response()
+}
+
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            b'%' if i + 2 < bytes.len() => {
+                if let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 3])
+                    && let Ok(val) = u8::from_str_radix(hex, 16)
+                {
+                    out.push(val);
+                    i += 3;
+                    continue;
+                }
+                out.push(bytes[i]);
+                i += 1;
+            }
+            b => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+async fn login_submit(
+    axum::Extension(token): axum::Extension<Option<Arc<String>>>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Response {
+    let Some(expected) = token else {
+        return Redirect::to("/ui").into_response();
+    };
+    let raw = String::from_utf8_lossy(&body);
+    let submitted = if let Ok(v) = serde_json::from_slice::<Value>(&body) {
+        v.get("token")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    } else {
+        raw.split('&')
+            .find_map(|kv| kv.split_once('=').filter(|(k, _)| *k == "token"))
+            .map(|(_, v)| percent_decode(v))
+            .unwrap_or_default()
+    };
+
+    if !ct_eq(submitted.trim().as_bytes(), expected.as_bytes()) {
+        return (
+            StatusCode::UNAUTHORIZED,
+            render_login(Some("Invalid token")),
+        )
+            .into_response();
+    }
+
+    let is_https = headers
+        .get("x-forwarded-proto")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|p| p.eq_ignore_ascii_case("https"));
+    let secure = if is_https { "; Secure" } else { "" };
+    let cookie = format!(
+        "conclave_token={}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000{secure}",
+        expected.as_str()
+    );
+    let mut resp = Redirect::to("/ui").into_response();
+    if let Ok(hv) = HeaderValue::from_str(&cookie) {
+        resp.headers_mut().insert(header::SET_COOKIE, hv);
+    }
+    resp
+}
+
+async fn logout() -> Response {
+    let mut resp = Redirect::to("/login").into_response();
+    resp.headers_mut().insert(
+        header::SET_COOKIE,
+        HeaderValue::from_static("conclave_token=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0"),
+    );
+    resp
 }
 
 async fn ui_shell() -> Html<&'static str> {

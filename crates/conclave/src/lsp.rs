@@ -612,8 +612,13 @@ async fn execute_command(state: &LspState, cmd: &str, args: &[Value]) -> Value {
 async fn call_server(addr: &str, tool: &str, args: &Value) -> Result<Value> {
     let body = serde_json::to_vec(args)?;
     let mut stream = TcpStream::connect(addr).await?;
+    let auth_hdr = std::env::var("CONCLAVE_TOKEN")
+        .ok()
+        .filter(|t| !t.trim().is_empty())
+        .map(|t| format!("Authorization: Bearer {t}\r\n"))
+        .unwrap_or_default();
     let req = format!(
-        "POST /api/v1/call/{tool} HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        "POST /api/v1/call/{tool} HTTP/1.1\r\nHost: {addr}\r\n{auth_hdr}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
     );
     stream.write_all(req.as_bytes()).await?;

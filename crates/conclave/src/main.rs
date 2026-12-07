@@ -34,6 +34,9 @@ enum Commands {
         /// Mini-Neon database name on ALAKIR_SOCK.
         #[arg(long, env = "CONCLAVE_DB", default_value = "conclave")]
         db: String,
+        /// Optional API token protecting UI, MCP, API, and previews.
+        #[arg(long, env = "CONCLAVE_TOKEN")]
+        token: Option<String>,
         /// Force in-memory backend even if ALAKIR_SOCK is set.
         #[arg(long)]
         memory: bool,
@@ -82,6 +85,7 @@ async fn main() -> Result<()> {
             host,
             port,
             db,
+            token,
             memory,
         } => {
             let sock = if memory {
@@ -100,12 +104,16 @@ async fn main() -> Result<()> {
                 Arc::new(MemoryStore::new())
             };
             let engine = ConclaveEngine::new(store, sock).await?;
-            let app = ui::router(engine);
+            let auth_enabled = token.as_deref().is_some_and(|t| !t.trim().is_empty());
+            let app = ui::router_with_token(engine, token);
             let bind_addr = format!("{host}:{port}");
             let listener = TcpListener::bind(&bind_addr)
                 .await
                 .with_context(|| format!("bind {bind_addr}"))?;
-            eprintln!("conclave listening on http://{bind_addr} (MCP: /mcp, UI: /ui)");
+            eprintln!(
+                "conclave listening on http://{bind_addr} (MCP: /mcp, UI: /ui, auth={})",
+                if auth_enabled { "token" } else { "open" }
+            );
             axum::serve(listener, app).await?;
             Ok(())
         }
@@ -264,8 +272,13 @@ async fn post_tool(addr: &str, tool: &str, args: &serde_json::Value) -> Result<s
     let mut stream = TcpStream::connect(addr)
         .await
         .with_context(|| format!("connect conclave at {addr}"))?;
+    let auth_hdr = std::env::var("CONCLAVE_TOKEN")
+        .ok()
+        .filter(|t| !t.trim().is_empty())
+        .map(|t| format!("Authorization: Bearer {t}\r\n"))
+        .unwrap_or_default();
     let req = format!(
-        "POST /api/v1/call/{tool} HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        "POST /api/v1/call/{tool} HTTP/1.1\r\nHost: {addr}\r\n{auth_hdr}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
     );
     stream.write_all(req.as_bytes()).await?;

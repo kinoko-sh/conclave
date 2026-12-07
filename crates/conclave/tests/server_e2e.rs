@@ -858,3 +858,126 @@ async fn test_lsp_diagnostics_lenses_hover_call_hierarchy_and_github_slug() {
     srv.abort();
     let _ = std::fs::remove_dir_all(&ws_dir);
 }
+
+async fn http_call_with_headers(
+    addr: std::net::SocketAddr,
+    method: &str,
+    path: &str,
+    extra_headers: &[(&str, &str)],
+    body: Option<&[u8]>,
+) -> (u16, String, Vec<u8>) {
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    let payload = body.unwrap_or(&[]);
+    let mut hdrs = String::new();
+    for (k, v) in extra_headers {
+        hdrs.push_str(&format!("{k}: {v}\r\n"));
+    }
+    let req = format!(
+        "{method} {path} HTTP/1.1\r\nHost: localhost\r\n{hdrs}Content-Length: {}\r\nConnection: close\r\n\r\n",
+        payload.len()
+    );
+    stream.write_all(req.as_bytes()).await.unwrap();
+    if !payload.is_empty() {
+        stream.write_all(payload).await.unwrap();
+    }
+    let mut reader = BufReader::new(stream);
+    let mut status_line = String::new();
+    reader.read_line(&mut status_line).await.unwrap();
+    let status: u16 = status_line
+        .split_whitespace()
+        .nth(1)
+        .unwrap()
+        .parse()
+        .unwrap();
+    let mut resp_headers = String::new();
+    loop {
+        let mut line = String::new();
+        let n = reader.read_line(&mut line).await.unwrap();
+        if n == 0 || line == "\r\n" || line == "\n" {
+            break;
+        }
+        resp_headers.push_str(&line);
+    }
+    let mut resp = Vec::new();
+    reader.read_to_end(&mut resp).await.unwrap();
+    (status, resp_headers, resp)
+}
+
+#[tokio::test]
+async fn test_token_auth_gate_bearer_and_cookie() {
+    let engine = ConclaveEngine::new(Arc::new(MemoryStore::new()), None)
+        .await
+        .unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let srv = tokio::spawn(async move {
+        let _ = axum::serve(
+            listener,
+            ui::router_with_token(engine, Some("secret-tok-42".into())),
+        )
+        .await;
+    });
+
+    // Public endpoints stay accessible.
+    let (st_h, _, _) = http_call_with_headers(addr, "GET", "/healthz", &[], None).await;
+    assert_eq!(st_h, 200);
+    let (st_l, _, _) =
+        http_call_with_headers(addr, "GET", "/assets/conclave-logo.svg", &[], None).await;
+    assert_eq!(st_l, 200);
+
+    // Unauthenticated API -> 401, UI -> 303 redirect to /login.
+    let (st_api, _, _) = http_call_with_headers(addr, "GET", "/api/v1/ui/state", &[], None).await;
+    assert_eq!(st_api, 401);
+    let (st_ui, ui_hdrs, _) = http_call_with_headers(addr, "GET", "/ui", &[], None).await;
+    assert_eq!(st_ui, 303);
+    assert!(ui_hdrs.to_ascii_lowercase().contains("location: /login"));
+
+    // Bearer header unlocks API.
+    let (st_ok, _, _) = http_call_with_headers(
+        addr,
+        "GET",
+        "/api/v1/ui/state",
+        &[("Authorization", "Bearer secret-tok-42")],
+        None,
+    )
+    .await;
+    assert_eq!(st_ok, 200);
+
+    // Login form sets HttpOnly cookie that unlocks UI.
+    let (st_bad_login, _, _) = http_call_with_headers(
+        addr,
+        "POST",
+        "/login",
+        &[("Content-Type", "application/x-www-form-urlencoded")],
+        Some(b"token=wrong"),
+    )
+    .await;
+    assert_eq!(st_bad_login, 401);
+
+    let (st_login, login_hdrs, _) = http_call_with_headers(
+        addr,
+        "POST",
+        "/login",
+        &[("Content-Type", "application/x-www-form-urlencoded")],
+        Some(b"token=secret-tok-42"),
+    )
+    .await;
+    assert_eq!(st_login, 303);
+    assert!(
+        login_hdrs
+            .to_ascii_lowercase()
+            .contains("conclave_token=secret-tok-42")
+    );
+
+    let (st_ui_ok, _, _) = http_call_with_headers(
+        addr,
+        "GET",
+        "/ui",
+        &[("Cookie", "conclave_token=secret-tok-42")],
+        None,
+    )
+    .await;
+    assert_eq!(st_ui_ok, 200);
+
+    srv.abort();
+}
